@@ -150,6 +150,13 @@
       },
       "client_upload": {
         "name": "上传速率"
+      },
+      "state_attributes": {},
+      "iface_ip": {
+        "name": "{iface} IPv4 地址"
+      },
+      "iface_wan_uptime": {
+        "name": "{iface} 连接时长"
       }
     },
     "binary_sensor": {

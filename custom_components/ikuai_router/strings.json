@@ -150,6 +150,13 @@
       },
       "client_upload": {
         "name": "Upload rate"
+      },
+      "state_attributes": {},
+      "iface_ip": {
+        "name": "{iface} IPv4 address"
+      },
+      "iface_wan_uptime": {
+        "name": "{iface} connection uptime"
       }
     },
     "binary_sensor": {

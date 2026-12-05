@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, Callable, Final
 
 from homeassistant.components.sensor import (
@@ -22,6 +23,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_ENABLE_CLIENTS, CONF_TRACKERS
 from .coordinator import IkuaiCoordinator, normalize_mac
@@ -283,6 +285,26 @@ INTERFACE_SENSORS: Final = (
         native_unit_of_measurement="个",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    IkuaiSensorDescription(
+        key="ip",
+        translation_key="iface_ip",
+        icon="mdi:ip-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+)
+
+# 仅 WAN 线路创建
+WAN_EXTRA_SENSORS: Final = (
+    IkuaiSensorDescription(
+        key="wan_uptime",
+        translation_key="iface_wan_uptime",
+        icon="mdi:timer-outline",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        suggested_unit_of_measurement=UnitOfTime.DAYS,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 WAN_V6_SENSORS: Final = (
@@ -402,6 +424,11 @@ async def async_setup_entry(
         for desc in INTERFACE_SENSORS:
             enabled = name in default_on
             entities.append(IkuaiInterfaceSensor(coordinator, desc, name, enabled))
+        if iface.get("is_wan"):
+            for desc in WAN_EXTRA_SENSORS:
+                entities.append(
+                    IkuaiInterfaceSensor(coordinator, desc, name, name == first_wan)
+                )
         if iface.get("is_wan") and iface.get("has_v6"):
             for desc in WAN_V6_SENSORS:
                 entities.append(IkuaiInterfaceSensor(coordinator, desc, name, name == first_wan))
@@ -508,7 +535,22 @@ class IkuaiInterfaceSensor(IkuaiEntity, SensorEntity):
     def native_value(self) -> Any:
         if self.entity_description.key == "conn":
             return self._iface.get("connect_num")
+        if self.entity_description.key == "wan_uptime":
+            return self._wan_uptime_seconds()
         return self._iface.get(self.entity_description.key)
+
+    def _wan_uptime_seconds(self) -> float | None:
+        since = self._iface.get("connect_since")
+        if not since:
+            return None
+        try:
+            connected_at = datetime.fromtimestamp(int(since), dt_util.UTC)
+        except (TypeError, ValueError, OSError, OverflowError):
+            return None
+        uptime = dt_util.utcnow() - connected_at
+        if uptime < timedelta(0) or uptime > timedelta(days=3650):
+            return None
+        return uptime.total_seconds()
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
