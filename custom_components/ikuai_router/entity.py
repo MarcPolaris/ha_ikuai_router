@@ -25,10 +25,10 @@ class IkuaiEntity(CoordinatorEntity[IkuaiCoordinator]):
 
 
 def main_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
-    title = coordinator.entry.title or coordinator.hostname
+    # 不传 name：主设备名由 __init__.py 统一管理并跟随固件版本刷新，
+    # 实体注册时传旧标题会把设备名改回去
     return DeviceInfo(
         identifiers={(DOMAIN, coordinator.gwid)},
-        name=title,
         manufacturer="iKuai",
         model="iKuai Router",
         sw_version=coordinator.sw_version,

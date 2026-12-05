@@ -72,17 +72,25 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
     entry.runtime_data = coordinator
 
     # 先落地主设备：子设备需要用 via_device_id 关联（via_device 已弃用）
+    # 设备名跟随当前固件版本刷新（entry.title 是首次添加时定格的，不会自动更新）
+    device_name = (
+        f"iKuai ({coordinator.sw_version})"
+        if coordinator.sw_version
+        else (entry.title or coordinator.hostname)
+    )
     device_registry = dr.async_get(hass)
     hub_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, coordinator.gwid)},
-        name=entry.title or coordinator.hostname,
+        name=device_name,
         manufacturer="iKuai",
         model="iKuai Router",
         sw_version=coordinator.sw_version,
         hw_version=coordinator.hw_version,
         configuration_url=api.base_url,
     )
+    if hub_device.name_by_user is None and hub_device.name != device_name:
+        device_registry.async_update_device(hub_device.id, name=device_name)
     coordinator.hub_device_id = hub_device.id
 
     await async_setup_services(hass)
