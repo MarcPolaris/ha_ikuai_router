@@ -93,6 +93,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
         device_registry.async_update_device(hub_device.id, name=device_name)
     coordinator.hub_device_id = hub_device.id
 
+    # 配置条目标题同样跟随固件版本刷新（Companion App 的「中枢」分组用它做标题）
+    if coordinator.sw_version and entry.title != device_name:
+        hass.config_entries.async_update_entry(entry, title=device_name)
+
     await async_setup_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
