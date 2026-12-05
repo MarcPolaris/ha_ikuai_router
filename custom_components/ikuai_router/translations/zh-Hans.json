@@ -157,6 +157,9 @@
       },
       "iface_wan_uptime": {
         "name": "{iface} 连接时长"
+      },
+      "overview": {
+        "name": "路由器概况"
       }
     },
     "binary_sensor": {
@@ -201,6 +204,15 @@
       },
       "start_upgrade": {
         "name": "开始固件升级"
+      },
+      "mac_block": {
+        "name": "拉黑输入的 MAC"
+      },
+      "mac_unblock": {
+        "name": "解封输入的 MAC"
+      },
+      "wake": {
+        "name": "唤醒 {name}"
       }
     },
     "event": {
@@ -218,6 +230,11 @@
       },
       "message_center": {
         "name": "消息中心"
+      }
+    },
+    "text": {
+      "mac_input": {
+        "name": "MAC 输入"
       }
     }
   }

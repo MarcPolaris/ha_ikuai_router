@@ -25,9 +25,15 @@ OpenAPI does not expose.
   firmware update available
 - Traffic ranking and DHCP static bindings
 - MAC access-control switches and blacklist/whitelist mode selection
+- Router overview aggregate sensor (firmware, CPU/memory, connections, WAN IPs,
+  online clients, DHCP bindings, today's traffic, latest backup — one card)
+- MAC blacklist/unblock buttons with a MAC text input — paste MAC(s), press
+  the button, no developer tools needed
+- Wake-on-LAN button for every tracked client plus a `wake_device` service
+  (magic packet sent locally from Home Assistant, no router endpoint involved)
 - Event entities for client presence, system log, DDNS log, wireless log and the
   message center
-- Eight services, including temporary blocking with automatic unblock and a
+- Nine services, including temporary blocking with automatic unblock and a
   generic `call_api` escape hatch
 - Wireless entities are only created when an AP is actually present
 

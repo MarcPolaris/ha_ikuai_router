@@ -4,20 +4,23 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final
+from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity, ButtonEntityDescription
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api import IkuaiPermissionError
-from .const import LOGGER
-from .coordinator import IkuaiCoordinator
-from .entity import IkuaiEntity, main_device, maintenance_device
+from .const import CONF_TRACKERS, LOGGER, MODE_BLACKLIST
+from .coordinator import IkuaiCoordinator, normalize_mac
+from .entity import IkuaiEntity, main_device, maintenance_device, network_device
+from .services import BLOCK_COMMENT, BLOCK_TAG_PREFIX
+from .text import _parse_macs
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -82,7 +85,44 @@ async def async_setup_entry(
         if desc.needs_legacy and coordinator.legacy is None:
             continue
         entities.append(IkuaiButton(coordinator, desc))
+    entities.extend([IkuaiMacActionButton(coordinator, True), IkuaiMacActionButton(coordinator, False)])
     async_add_entities(entities)
+
+    # 每个追踪设备一个「网络唤醒」按钮，跟随追踪列表增删
+    added: set[str] = set()
+
+    @callback
+    def _sync_wake_buttons() -> None:
+        trackers = entry.options.get(CONF_TRACKERS) or entry.data.get(CONF_TRACKERS) or {}
+        trackers = trackers if isinstance(trackers, dict) else {}
+        valid = {f"{coordinator.gwid}_wake_{normalize_mac(mac)}" for mac in trackers}
+
+        new_entities = []
+        for mac_raw, conf in trackers.items():
+            mac = normalize_mac(mac_raw)
+            if not mac:
+                continue
+            uid = f"{coordinator.gwid}_wake_{mac}"
+            if uid in added:
+                continue
+            name = conf.get("name") if isinstance(conf, dict) else None
+            new_entities.append(IkuaiWakeButton(coordinator, mac, name, uid))
+            added.add(uid)
+        if new_entities:
+            async_add_entities(new_entities, True)
+
+        registry = er.async_get(hass)
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if entity.domain != "button":
+                continue
+            uid = entity.unique_id or ""
+            if not uid.startswith(f"{coordinator.gwid}_wake_") or uid in valid:
+                continue
+            registry.async_remove(entity.entity_id)
+            added.discard(uid)
+
+    _sync_wake_buttons()
+    entry.async_on_unload(coordinator.async_add_listener(_sync_wake_buttons))
 
 
 class IkuaiButton(IkuaiEntity, ButtonEntity):
@@ -169,3 +209,95 @@ class IkuaiButton(IkuaiEntity, ButtonEntity):
     async def _delayed_refresh(self) -> None:
         await asyncio.sleep(3)
         await self.coordinator.async_request_refresh()
+
+
+class IkuaiMacActionButton(IkuaiEntity, ButtonEntity):
+    """拉黑 / 解封 MAC 输入框里的终端（黑名单模式，复用服务的规则格式）。"""
+
+    def __init__(self, coordinator: IkuaiCoordinator, block: bool) -> None:
+        super().__init__(coordinator, network_device(coordinator), "mac_block" if block else "mac_unblock")
+        self._block = block
+        self._attr_translation_key = "mac_block" if block else "mac_unblock"
+        self._attr_icon = "mdi:shield-off-outline" if block else "mdi:shield-check-outline"
+        self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        macs = _parse_macs(self.coordinator.mac_input)
+        rules = (self.coordinator.data or {}).get("security", {}).get("rules", {})
+        blocked = [
+            normalize_mac(rule.get("mac"))
+            for rule in rules.values()
+            if str(rule.get("tagname") or "").startswith(BLOCK_TAG_PREFIX)
+        ]
+        attrs: dict[str, Any] = {"input_macs": macs or None, "blocked_by_ha": sorted(set(blocked)) or None}
+        if not self._block:
+            attrs["mode"] = (self.coordinator.data or {}).get("security", {}).get("mode_label")
+        return attrs
+
+    async def async_press(self) -> None:
+        macs = _parse_macs(self.coordinator.mac_input)
+        if not macs:
+            raise ServiceValidationError("MAC 输入框是空的，先填一个 MAC（支持逗号分隔多个）")
+        security = (self.coordinator.data or {}).get("security", {})
+        if self._block:
+            if security.get("mode") != MODE_BLACKLIST:
+                raise ServiceValidationError(
+                    "当前路由器是白名单模式，拉黑在白名单下会变成放行。"
+                    "请先在「安全中心 - 全局访问控制模式」里切换为黑名单。"
+                )
+            for mac in macs:
+                await self.coordinator.api.add_mac_rule(
+                    {
+                        "mac": mac,
+                        "enabled": "yes",
+                        "tagname": f"{BLOCK_TAG_PREFIX}{mac[-5:].upper()}",
+                        "comment": BLOCK_COMMENT,
+                        "expires": 0,
+                        "strategy": "day",
+                        "cycle_time": "all",
+                        "time": "00:00-23:59",
+                    }
+                )
+            LOGGER.info("已拉黑 %d 个终端: %s", len(macs), ", ".join(macs))
+        else:
+            rules = security.get("rules", {})
+            for mac in macs:
+                removed = 0
+                for rule_id, rule in rules.items():
+                    if normalize_mac(rule.get("mac")) == mac and str(rule.get("tagname") or "").startswith(BLOCK_TAG_PREFIX):
+                        await self.coordinator.api.delete_mac_rule(int(rule_id))
+                        removed += 1
+                if not removed:
+                    LOGGER.warning("%s 没有由本集成添加的封禁规则，跳过", mac)
+            LOGGER.info("已解封: %s", ", ".join(macs))
+        await self.coordinator.async_request_refresh()
+
+
+class IkuaiWakeButton(IkuaiEntity, ButtonEntity):
+    """对追踪设备发送 WOL 魔术包（HA 本机广播，不需要路由器接口）。"""
+
+    def __init__(
+        self, coordinator: IkuaiCoordinator, mac: str, name: str | None, uid: str
+    ) -> None:
+        super().__init__(coordinator, main_device(coordinator), f"wake_{mac}")
+        self._attr_unique_id = uid
+        self._mac = mac
+        self._name = name
+        self._attr_translation_key = "wake"
+        self._attr_icon = "mdi:power-sleep"
+        self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def unique_id(self) -> str | None:
+        return self._attr_unique_id
+
+    @property
+    def name(self) -> str | None:
+        client = (self.coordinator.data or {}).get("clients", {}).get(self._mac, {})
+        return self._name or client.get("name") or f"{self._mac}"
+
+    async def async_press(self) -> None:
+        await self.coordinator.send_wol(self._mac)
+        client = (self.coordinator.data or {}).get("clients", {}).get(self._mac, {})
+        LOGGER.info("已向 %s 发送网络唤醒魔术包", client.get("name", self._mac))

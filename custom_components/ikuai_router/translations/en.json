@@ -157,6 +157,9 @@
       },
       "iface_wan_uptime": {
         "name": "{iface} connection uptime"
+      },
+      "overview": {
+        "name": "Router overview"
       }
     },
     "binary_sensor": {
@@ -201,6 +204,15 @@
       },
       "start_upgrade": {
         "name": "Start firmware upgrade"
+      },
+      "mac_block": {
+        "name": "Block MACs from input"
+      },
+      "mac_unblock": {
+        "name": "Unblock MACs from input"
+      },
+      "wake": {
+        "name": "Wake {name}"
       }
     },
     "event": {
@@ -218,6 +230,11 @@
       },
       "message_center": {
         "name": "Message center"
+      }
+    },
+    "text": {
+      "mac_input": {
+        "name": "MAC input"
       }
     }
   }

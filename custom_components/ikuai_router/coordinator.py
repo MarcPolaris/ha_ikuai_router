@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 import time
 from datetime import timedelta
 from typing import Any
@@ -103,6 +104,7 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.sw_version: str | None = None
         self.hw_version: str | None = None
         self.wifi_supported: bool = False
+        self.mac_input: str | None = None  # MAC 输入框（text 实体）当前值
         self._last_seen: dict[str, float] = {}
         self._cursors: dict[str, int | None] = {
             "presence": None,
@@ -667,3 +669,20 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         mac = normalize_mac(mac)
         clients = (self.data or {}).get("clients_online", {})
         return clients.get(mac, {})
+
+    async def send_wol(self, mac: str, broadcast: str = "255.255.255.255", port: int = 9) -> None:
+        """在 HA 本机直接广播 WOL 魔术包（不依赖路由器接口，局域网内即可唤醒）。"""
+        mac = normalize_mac(mac)
+        if not mac or len(mac.replace(":", "")) != 12:
+            raise ValueError(f"无效的 MAC 地址: {mac!r}")
+        packet = bytes.fromhex("FF" * 6 + mac.replace(":", "") * 16)
+        loop = asyncio.get_running_loop()
+
+        def _send() -> None:
+            for target in (broadcast, "<broadcast>"):
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    sock.settimeout(2)
+                    sock.sendto(packet, (target, port))
+
+        await loop.run_in_executor(None, _send)

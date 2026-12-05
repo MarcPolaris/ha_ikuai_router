@@ -52,6 +52,34 @@ def _short_version(value: Any) -> Any:
     return match.group(0) if match else str(value)
 
 
+def _overview_attrs(d: dict[str, Any]) -> dict[str, Any]:
+    """路由器概况聚合卡：一张卡看全貌，方便仪表盘直接引用。"""
+    system = d.get("system", {})
+    traffic = d.get("traffic", {})
+    backup = d.get("backup", {})
+    attrs: dict[str, Any] = {
+        "固件": system.get("ver_string"),
+        "运行时长_秒": system.get("uptime"),
+        "CPU 使用率": system.get("cpu_load"),
+        "内存": system.get("memory_detail"),
+        "日志分区": system.get("log_disk"),
+        "WAN IP": system.get("wan_ip_list"),
+        "连接数": system.get("connect_detail"),
+        "在线终端明细": system.get("online_user_detail"),
+        "无线": system.get("wireless_detail") or None,
+        "DHCP 静态绑定数": d.get("dhcp", {}).get("total"),
+        "今日流量_MB": traffic.get("total_mb"),
+        "流量排行第一": {"name": traffic.get("top_name"), "MB": traffic.get("top_mb")}
+        if traffic.get("top_name")
+        else None,
+        "最新备份": {"file": backup.get("filename"), "时间戳": backup.get("timestamp")}
+        if backup
+        else None,
+        "接口": list(d.get("interfaces", {}).keys()),
+    }
+    return {k: v for k, v in attrs.items() if v is not None}
+
+
 SYSTEM_SENSORS: Final = (
     IkuaiSensorDescription(
         key="cpu_load",
@@ -167,6 +195,15 @@ SYSTEM_SENSORS: Final = (
             "all_wan_ips": d["system"]["wan_ip_list"],
             "wan_online": f"{d['wan']['online']}/{d['wan']['total']}",
         },
+    ),
+    IkuaiSensorDescription(
+        key="overview",
+        translation_key="overview",
+        icon="mdi:router-network",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement="台",
+        value_fn=lambda d: d["system"]["online_users"],
+        attr_fn=_overview_attrs,
     ),
 )
 

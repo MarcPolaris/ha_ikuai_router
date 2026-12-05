@@ -171,3 +171,19 @@ call_api:
       default: false
       selector:
         boolean:
+
+wake_device:
+  name: 网络唤醒
+  description: 从 Home Assistant 本机向局域网发送 WOL 魔术包唤醒设备（无需路由器接口）。
+  fields:
+    device_id:
+      name: 路由器
+      selector:
+        device:
+          integration: ikuai_router
+    mac:
+      name: MAC 地址
+      required: true
+      example: "aa:bb:cc:dd:ee:ff"
+      selector:
+        text:
