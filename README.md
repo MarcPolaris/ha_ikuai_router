@@ -7,13 +7,18 @@
 
 *Local-first · Token-based · No router password stored · No cloud required*
 
-</div>
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
+[![Version](https://img.shields.io/github/v/release/MarcPolaris/ha_ikuai_router)](https://github.com/MarcPolaris/ha_ikuai_router/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
-[![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ha_ikuai_router&category=integration)
 
 **English** | [简体中文](README.zh-Hans.md)
+
+</div>
+
+---
 
 A Home Assistant custom integration for **iKuai (爱快) routers**, built on the
 iKuai **OpenAPI v4**. Token authentication means **no router password is ever
@@ -24,51 +29,83 @@ The design borrows from [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/
 `/Action/call` control), which is kept as an optional add-on for the few features
 OpenAPI does not expose.
 
-## Features
+### Contents
 
-- Token-based authentication over HTTPS, with HTTP fallback and redirect handling
-- Router health: CPU, memory, uptime, connection count, total and current traffic
-- Per-interface statistics, plus a connectivity sensor for every WAN line
-- Client tracking (`device_tracker`) with IP, MAC, vendor, SSID and signal
-- Health alerts as binary sensors: high CPU, high memory, low log storage,
-  firmware update available
-- Traffic ranking and DHCP static bindings
-- MAC access-control switches and blacklist/whitelist mode selection
-- Router overview aggregate sensor (firmware, CPU/memory, connections, WAN IPs,
-  online clients, DHCP bindings, today's traffic, latest backup — one card)
-- MAC blacklist/unblock buttons with a MAC text input — paste MAC(s), press
-  the button, no developer tools needed
-- Wake-on-LAN button for every tracked client plus a `wake_device` service
-  (magic packet sent locally from Home Assistant, no router endpoint involved)
-- Event entities for client presence, system log, DDNS log, wireless log and the
-  message center
-- Nine services, including temporary blocking with automatic unblock and a
-  generic `call_api` escape hatch
-- Wireless entities are only created when an AP is actually present
+| <div align="center">Section</div> | <div align="center">What's inside</div> |
+| :-- | :-- |
+| [Architecture](#architecture) | Data flow from the router API to HA entities |
+| [Highlights](#highlights) | What this integration does well |
+| [Requirements](#requirements) | HA / firmware versions and tested environment |
+| [Installation](#installation) | One-click HACS setup or manual install |
+| [Getting an API token](#getting-an-api-token) | Creating a token on the router |
+| [Configuration](#configuration) | Connection fields and every option |
+| [Entities](#entities) | Full entity inventory, grouped by device |
+| [Services](#services) | Nine services with ready-to-use examples |
+| [Troubleshooting](#troubleshooting) | Common symptoms and fixes |
+| [Known limitations](#known-limitations) | What is intentionally left out, and why |
+| [Debug logging](#debug-logging) | Turning on debug logs |
 
-## Requirements
+### Architecture
+
+```mermaid
+flowchart LR
+    R["iKuai router<br/>OpenAPI v4 · HTTPS"] -->|"Bearer token"| A["api.py"]
+    L["iKuai router<br/>Legacy /Action/call<br/>optional"] -.->|"user + password"| G["legacy.py"]
+    A --> C["DataUpdateCoordinator"]
+    G -.-> C
+    C --> S["Sensors · Binary sensors"]
+    C --> W["Switches · Selects · Buttons"]
+    C --> T["Device trackers"]
+    C --> E["Events · Text · Services"]
+    S --> HA["Home Assistant"]
+    W --> HA
+    T --> HA
+    E --> HA
+    style R fill:#e8f4fd,stroke:#41BDF5
+    style L fill:#e8f4fd,stroke:#41BDF5
+    style C fill:#e8f4fd,stroke:#41BDF5
+    style HA fill:#e8f4fd,stroke:#41BDF5
+```
+
+> All traffic stays on the local network. The integration talks to the router's own
+> OpenAPI with a token — no cloud relay, and no admin password stored in Home Assistant.
+
+### Highlights
+
+| | |
+| :--: | :--: |
+| **🔐 Token only, no password** | OpenAPI v4 token auth; HTTPS first with automatic 302 re-detection of the real scheme and port. Self-signed certificates need no extra setup. |
+| **📊 One-card overview** | A single aggregate sensor carries firmware, CPU / memory, connections, WAN IPs, online clients, DHCP bindings, today's traffic and the latest backup. |
+| **📶 Every WAN, watched** | Per-interface rate / traffic / connections, plus a dedicated connectivity sensor and uptime for each WAN. Backup WAN entities are disabled by default to keep the list clean. |
+| **🛡 Client management, no developer tools** | MAC input plus Block / Unblock buttons — paste and press. Every tracked client gets a Wake button (magic packet sent locally by HA, no router endpoint involved). |
+| **🧩 Optional legacy fallback** | Pure OpenAPI by default; enable the legacy API only when you need ARP validation, stream control or WAN reconnect. |
+
+### Requirements
 
 - Home Assistant **2024.11** or newer (tested on **2026.11.0**)
 - iKuai firmware **4.0+** — OpenAPI v4 does not exist on 3.x and earlier
 - An API token created on the router
 
 Verified against: `4.0.315-alpha x64`, dual-WAN PPPoE, 49 wired clients, no
-wireless radio.
+wireless radio; re-verified on `4.0.318-alpha`.
 
-## Installation
+### Installation
 
-### HACS (recommended)
+**HACS (recommended)**
 
-1. HACS → Integrations → ⋮ (top right) → **Custom repositories**
-2. Add this repository URL, category **Integration**
-3. Search for **iKuai Router**, install, then restart Home Assistant
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ha_ikuai_router&category=integration)
 
-### Manual
+1. HACS → Integrations → ⋮ (top right) → **Custom repositories** → add
+   `https://github.com/MarcPolaris/ha_ikuai_router`, category **Integration**.
+2. Search for **iKuai Router** and install it.
+3. Restart Home Assistant.
+
+**Manual**
 
 Copy the `custom_components/ikuai_router` folder into your Home Assistant
 `config/custom_components/` directory and restart.
 
-## Getting an API token
+### Getting an API token
 
 Router web UI → **System Settings → Account Settings / iKuai Cloud** → create an
 API token. The token is a Base64-looking string; copy it immediately, it is only
@@ -78,20 +115,20 @@ shown once.
 > 302 redirects to re-detect the real scheme and port. **Just enter `192.168.2.1`**
 > — do not prefix it with `http://`.
 
-## Configuration
+### Configuration
 
-Settings → Devices & Services → **Add Integration** → *iKuai Router*
+**Settings → Devices & Services → Add Integration → iKuai Router**
 
-| Field | Description |
-|---|---|
+| <div align="center">Field</div> | <div align="center">Description</div> |
+| :-- | :-- |
 | Host | Router address, e.g. `192.168.2.1` (no scheme) |
 | API token | The token created above |
 | Verify SSL certificate | Leave **off** for self-signed certificates |
 
 Then open **Configure** to adjust options:
 
-| Option | Default | Description |
-|---|---|---|
+| <div align="center">Option</div> | <div align="center">Default</div> | <div align="center">Description</div> |
+| :-- | :-- | :-- |
 | Scan interval | 15 s | 10–30 s recommended; lower values load the router |
 | Tracked clients | none | Multi-select of online clients; only these get a `device_tracker` |
 | Add trackers manually | empty | Comma-separated **names or MACs** for devices that are currently offline |
@@ -100,13 +137,17 @@ Then open **Configure** to adjust options:
 | CPU / memory / disk thresholds | 85 / 90 / 90 % | Drives the corresponding binary sensors |
 | Enable legacy API | off | Needs username + password; unlocks ARP validation, stream control, WAN reconnect |
 
-## Entities
+Both the hub device name and the config entry title follow the current firmware
+version automatically (e.g. `iKuai (4.0.318)`), so they never stay stuck on the
+version at first setup.
+
+### Entities
 
 Entities are grouped under one hub device plus a few sub-devices, linked with
 `via_device`. Counts below are from the reference setup (2 WAN, 1 LAN, 1 disk,
 no wireless).
 
-### Hub device — router
+#### Hub device — router
 
 CPU usage, memory usage, uptime, online clients, connection count, upload and
 download speed, total upload / download, WAN IP.
@@ -120,56 +161,61 @@ upgrade (*WAN reconnect* appears only when the legacy API is enabled).
 Events: client presence (online / offline), system log, DDNS log, wireless log,
 message center.
 
-### Network interfaces (`via_device` → router)
+#### Network interfaces (`via_device` → router)
 
-For every interface: up/down rate, total up/down, connection count. Each WAN also
-gets a **connectivity** binary sensor, so a dropped line shows up immediately.
+For every interface: up/down rate, total up/down, connection count and IPv4
+address. Each WAN also gets a **connectivity** binary sensor and an **uptime**
+sensor, so a dropped line shows up immediately.
 
 > Entities for backup WANs are **disabled by default** — only the link-status
 > sensor is exposed to keep the entity list readable.
 
-### Network & clients
+#### Network & clients
 
 DHCP static binding count, today's total traffic (Top 10 ranking in the
 attributes).
 
-### Security center
+#### Security center
 
 Global MAC access-control mode (blacklist/whitelist select) and one switch per
 MAC rule. Switches are added and removed automatically when you edit rules on the
-router.
+router. Also includes **Block / Unblock input MACs** buttons paired with the MAC
+input entity.
 
-### Maintenance
+#### Maintenance
 
 Firmware version, firmware status, latest backup.
 
-### Storage (only when a disk is present)
+#### Storage (only when a disk is present)
 
 Disk capacity, used space, usage percentage, with per-partition detail in the
 attributes.
 
-### Tracked clients
+#### Tracked clients
 
 Each tracked client becomes a `device_tracker` using the router as source. State
 is `home` / `not_home`, attributes include IP, MAC, vendor and, for wireless
 clients, SSID and signal. Use **entity settings → advanced** to attach a zone.
+Each client also gets a **Wake** button, added and removed automatically with the
+client.
 
-## Services
+### Services
 
-| Service | Purpose |
-|---|---|
+| <div align="center">Service</div> | <div align="center">Purpose</div> |
+| :-- | :-- |
 | `ikuai_router.get_traffic_ranking` | Today's per-client traffic ranking (`limit`, default 100) |
 | `ikuai_router.get_protocol_stats` | Protocol breakdown for one client |
 | `ikuai_router.get_offline_history` | Recently disconnected clients |
 | `ikuai_router.add_mac_rule` / `delete_mac_rule` | Manage MAC access-control rules |
 | `ikuai_router.block_client` | Block a client, auto-unblock after `minutes` |
 | `ikuai_router.unblock_client` | Remove a rule created by this integration |
+| `ikuai_router.wake_device` | Wake-on-LAN (magic packet broadcast locally by HA, no router endpoint) |
 | `ikuai_router.call_api` | Call any OpenAPI path directly (exploration / future endpoints) |
 
 `block_client` only works in **blacklist** mode. In whitelist mode "blocking"
 would actually whitelist the client, so the service refuses to run.
 
-### Examples
+#### Examples
 
 Block a child's tablet for two hours:
 
@@ -208,32 +254,35 @@ actions:
       entity_id: light.hallway
 ```
 
-## Troubleshooting
+> Entity IDs depend on your device names — check the real values in
+> **Developer Tools → States**.
 
-**"The router rejected this operation: the current token lacks this permission"**
-Some endpoints are permission-gated per API account. On the reference router
-`POST /system/upgrade:check` returns `403 / code 1002` even with a valid token, so
-"Check for updates" silently falls back to re-reading the firmware status the
-router already knows. Grant the account more permissions on the router if you
-need the real trigger; backup and upgrade buttons will report the error instead
-of pretending to succeed.
+### Troubleshooting
 
-**Entity IDs look like `sensor.ikuai_4_0_315_cpu_usage` / pinyin**
-Home Assistant generates `entity_id`s from the *localized* entity name. With a
-Chinese UI you get pinyin-based IDs. Rename any entity in the UI if you want
-stable English IDs for automations.
+| <div align="center">Symptom</div> | <div align="center">Cause</div> | <div align="center">Fix</div> |
+| :-- | :-- | :-- |
+| "The current token lacks this permission" | Some endpoints are gated per API account; `/system/upgrade:check` returns `403 / code 1002` on the reference router | Grant the account more permissions; "Check for updates" silently falls back to re-reading the known firmware state |
+| Entity IDs like `sensor.ikuai_4_0_315_cpu_usage` / pinyin | HA builds IDs from the *localized* entity name; a Chinese UI yields pinyin | Rename the entity in the UI |
+| A tracked phone flaps between home / not_home | iPhones rotate their private Wi-Fi MAC address | Turn off *Private Wi-Fi Address* for that SSID, or add the new MAC |
+| Nothing works after a firmware upgrade | OpenAPI paths and the legacy session flow can change between major versions | Open an issue with your firmware version and the `ikuai_router.call_api` output of the failing path |
+| No wireless entities | Created only when an AP is detected | A soft router with no radio produces none — expected |
+| Upgrade / backup buttons don't finish immediately | Both are long-running tasks; the button only triggers them | Watch the firmware status sensor for the result |
 
-**A tracked phone keeps flapping between home and not_home**
-iPhones rotate their private Wi-Fi MAC address unless *Private Wi-Fi Address* is
-disabled for that network. If the MAC changes, the tracker can no longer match
-the client — turn the feature off for that SSID, or add the new MAC.
+<details>
+<summary><b>Protocol and endpoint notes</b></summary>
 
-**Nothing works after a firmware upgrade**
-OpenAPI paths and the legacy session flow can change between major versions. Open
-an issue with your firmware version and the output of
-`ikuai_router.call_api` for the failing path.
+- Main path: `/api/v4.0/...` with Bearer token; HTTPS is tried first, following 302
+  redirects to re-detect the real scheme and port.
+- Optional legacy path: `/Action/call` with a `sess_key` session, for ARP validation,
+  stream control and WAN reconnect that OpenAPI does not expose.
+- In testing, `network/wol`, `network/kick` and `network/ipv6` returned 404, so WOL
+  is implemented as a locally broadcast magic packet instead of a router endpoint.
+- Firmware version and device name come from `monitoring/system` → `sysinfo.verinfo`
+  and refresh automatically, so they never stay on the version from first setup.
 
-## Known limitations
+</details>
+
+### Known limitations
 
 - **Reboot** is implemented through a one-shot reboot schedule, because OpenAPI
   has no direct reboot endpoint; the router reboots about a minute later.
@@ -243,17 +292,24 @@ an issue with your firmware version and the output of
   which is more likely to break on firmware updates.
 - Wireless entities only appear when an AP is detected — a soft router without a
   radio produces none.
-- Port forwarding, DMZ, UPnP and Wake-on-LAN are **not** exposed by OpenAPI v4 on
-  the firmware we tested (all return 404), so they are intentionally absent.
+- Port forwarding, DMZ and UPnP are **not** exposed by OpenAPI v4 on the firmware
+  we tested (404), so they are intentionally absent.
 
-## Credits
+### Debug logging
+
+```yaml
+logger:
+  logs:
+    custom_components.ikuai_router: debug
+```
+
+---
+
+### Credits and license
 
 - [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/ha_ikuai_connect) —
   OpenAPI v4 field mappings and endpoint coverage
 - [dscao/ikuai](https://github.com/dscao/ikuai) — legacy login flow and switch
   definitions
-
-## License
-
-[MIT](LICENSE). This project is a derivative work of the two projects above; see
-`LICENSE` for the attribution notice.
+- [MIT](LICENSE). This project is a derivative work of the two projects above; see
+  `LICENSE` for the attribution notice.
