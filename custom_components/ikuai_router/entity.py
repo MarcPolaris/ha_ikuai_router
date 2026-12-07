@@ -77,6 +77,17 @@ def network_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
     )
 
 
+def clients_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
+    # 只挂终端追踪器，对齐中兴集成的「接入设备」子设备
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"{coordinator.gwid}_clients")},
+        name="接入设备",
+        manufacturer="iKuai",
+        model="LAN / Wi-Fi clients",
+        via_device_id=coordinator.hub_device_id,
+    )
+
+
 def disk_device(coordinator: IkuaiCoordinator, disk_id: str, model: str) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, f"{coordinator.gwid}_disk_{disk_id}")},

@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import CONF_TRACKERS, LOGGER
 from .coordinator import IkuaiCoordinator, normalize_mac
-from .entity import IkuaiEntity, main_device
+from .entity import clients_device, IkuaiEntity
 
 
 async def async_setup_entry(
@@ -66,7 +66,7 @@ class IkuaiTracker(IkuaiEntity, ScannerEntity):
     def __init__(
         self, coordinator: IkuaiCoordinator, mac: str, name: str | None, uid: str
     ) -> None:
-        super().__init__(coordinator, main_device(coordinator), f"track_{mac}")
+        super().__init__(coordinator, clients_device(coordinator), f"track_{mac}")
         self._attr_unique_id = uid
         self._mac = mac
         self._custom_name = name

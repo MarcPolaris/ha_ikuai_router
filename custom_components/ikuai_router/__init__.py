@@ -72,12 +72,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
     entry.runtime_data = coordinator
 
     # 先落地主设备：子设备需要用 via_device_id 关联（via_device 已弃用）
-    # 设备名跟随当前固件版本刷新（entry.title 是首次添加时定格的，不会自动更新）
-    device_name = (
-        f"iKuai ({coordinator.sw_version})"
-        if coordinator.sw_version
-        else (entry.title or coordinator.hostname)
-    )
+    # 设备名固定为 iKuai，不带固件版本——版本号会让实体 ID 变成 ikuai_4_0_315_xxx
+    device_name = "iKuai"
     device_registry = dr.async_get(hass)
     hub_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,
@@ -93,8 +89,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
         device_registry.async_update_device(hub_device.id, name=device_name)
     coordinator.hub_device_id = hub_device.id
 
-    # 配置条目标题同样跟随固件版本刷新（Companion App 的「中枢」分组用它做标题）
-    if coordinator.sw_version and entry.title != device_name:
+    # 配置条目标题同样固定为 iKuai（Companion App 的「中枢」分组用它做标题）
+    if entry.title != device_name:
         hass.config_entries.async_update_entry(entry, title=device_name)
 
     await async_setup_services(hass)
