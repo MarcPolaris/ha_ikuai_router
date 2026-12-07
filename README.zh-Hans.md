@@ -1,3 +1,5 @@
+**简体中文** | [English](README.md)
+
 <div align="center">
 
 # 爱快路由器（OpenAPI 版）
@@ -14,7 +16,6 @@
 
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ha_ikuai_router&category=integration)
 
-[English](README.md) | **简体中文**
 
 </div>
 

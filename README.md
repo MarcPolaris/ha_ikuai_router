@@ -1,3 +1,5 @@
+**English** | [简体中文](README.zh-Hans.md)
+
 <div align="center">
 
 # iKuai Router (OpenAPI)
@@ -14,7 +16,6 @@
 
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ha_ikuai_router&category=integration)
 
-**English** | [简体中文](README.zh-Hans.md)
 
 </div>
 
