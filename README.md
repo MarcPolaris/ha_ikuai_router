@@ -1,4 +1,13 @@
-# iKuai Router for Home Assistant
+<div align="center">
+
+# 爱快路由器（OpenAPI 版）
+
+**面向 Home Assistant 的爱快路由器深度集成**<br>
+**iKuai Router — A first-class Home Assistant integration for iKuai routers**
+
+*Local-first · Token-based · No router password stored · No cloud required*
+
+</div>
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 [![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](#)
