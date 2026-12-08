@@ -115,10 +115,17 @@ class IkuaiLegacyClient:
         param: dict[str, Any] | None = None,
         *,
         _retry: bool = True,
+        raise_on_error: bool = False,
     ) -> dict[str, Any]:
-        """调用 ``/Action/call``，串行化并自动重登/重试。"""
+        """调用 ``/Action/call``，串行化并自动重登/重试。
+
+        ``raise_on_error=True`` 供写操作使用：爱快返回非成功码（如 3001
+        参数不合法）时抛错，避免静默失败让上层误报成功。
+        """
         async with self._lock:
-            return await self._call_locked(func_name, action, param, _retry=_retry)
+            return await self._call_locked(
+                func_name, action, param, _retry=_retry, raise_on_error=raise_on_error
+            )
 
     async def _call_locked(
         self,
@@ -127,11 +134,55 @@ class IkuaiLegacyClient:
         param: dict[str, Any] | None,
         *,
         _retry: bool = True,
+        raise_on_error: bool = False,
     ) -> dict[str, Any]:
         if not self._sess_key and not await self.async_login():
             raise IkuaiLegacyAuthError("未登录")
 
-        # 节流：两次调用之间保持最小间隔
+        payload = await self._async_call_once(func_name, action, param)
+        code = payload.get("code")
+
+        # 2005 在经典接口里既可能是突发防护限流，也可能是参数非法（例如
+        # comment 含中文/空格，message 会写明 "Invalid characters: ..."）。
+        # 用有限次退避重试替代原来的无限递归；若 message 明确是非法字符，
+        # 立即抛出带原因的错误，让上层能直接看到，而不是栈溢出。
+        if code == 2005:
+            message = str(payload.get("message") or "")
+            if "Invalid characters" in message:
+                raise IkuaiLegacyError(f"iKuai {func_name} 参数非法: {message}")
+            for _backoff in RETRY_BACKOFF:
+                await asyncio.sleep(_backoff)
+                payload = await self._async_call_once(func_name, action, param)
+                code = payload.get("code")
+                if code != 2005:
+                    break
+            if code == 2005:
+                LOGGER.debug("iKuai %s 持续限流（2005），本轮放弃", func_name)
+                return {}
+
+        # 会话过期：重登后重试一次（_retry=False 保证只递归一次）
+        if code in (1008, 10014) or payload.get("Result") == 10014:
+            self._sess_key = None
+            if _retry and await self.async_login():
+                return await self._call_locked(
+                    func_name, action, param, _retry=False, raise_on_error=raise_on_error
+                )
+            raise IkuaiLegacyAuthError("会话已过期")
+
+        if code not in (0, None) and payload.get("Result") != 30000:
+            msg = f"iKuai {func_name}/{action} 返回 code={code} message={payload.get('message')}"
+            if raise_on_error:
+                raise IkuaiLegacyError(msg)
+            LOGGER.debug(msg)
+            return {}
+
+        data = payload.get("results") or payload.get("Data") or {}
+        return data if isinstance(data, dict) else {}
+
+    async def _async_call_once(
+        self, func_name: str, action: str, param: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """发一次 HTTP 请求并解析 JSON，自带节流与超时（不涉及重试/递归）。"""
         wait = CALL_INTERVAL - (_time.monotonic() - self._last_call)
         if wait > 0:
             await asyncio.sleep(wait)
@@ -151,36 +202,7 @@ class IkuaiLegacyClient:
             raise IkuaiLegacyError(str(err)) from err
         finally:
             self._last_call = _time.monotonic()
-
-        code = payload.get("code")
-
-        # 突发防护限流：退避重试
-        if code == 2005:
-            for backoff in RETRY_BACKOFF:
-                await asyncio.sleep(backoff)
-                return await self._call_locked(func_name, action, param, _retry=_retry)
-            LOGGER.debug("iKuai %s 持续限流（2005），本轮放弃", func_name)
-            return {}
-
-        # 会话过期：重登后重试一次
-        if code in (1008, 10014) or payload.get("Result") == 10014:
-            self._sess_key = None
-            if _retry and await self.async_login():
-                return await self._call_locked(func_name, action, param, _retry=False)
-            raise IkuaiLegacyAuthError("会话已过期")
-
-        if code not in (0, None) and payload.get("Result") != 30000:
-            LOGGER.debug(
-                "iKuai %s/%s 返回 code=%s message=%s",
-                func_name,
-                action,
-                code,
-                payload.get("message"),
-            )
-            return {}
-
-        data = payload.get("results") or payload.get("Data") or {}
-        return data if isinstance(data, dict) else {}
+        return payload
 
     # ================================================================ 监控读取
     # 以下方法的返回结构与 OpenAPI REST 完全一致，协调器无需区分档位。
@@ -317,10 +339,12 @@ class IkuaiLegacyClient:
         )
 
     async def set_mac_mode(self, mode: int) -> None:
-        await self.async_call("acl_mac", "seting", {"acl_mac": mode})
+        await self.async_call("acl_mac", "seting", {"acl_mac": mode}, raise_on_error=True)
 
     async def add_mac_rule(self, payload: dict[str, Any]) -> dict[str, Any]:
-        return await self.async_call("acl_mac", "add", _classic_rule_payload(payload))
+        return await self.async_call(
+            "acl_mac", "add", _classic_rule_payload(payload), raise_on_error=True
+        )
 
     async def update_mac_rule(self, rule_id: int, payload: dict[str, Any]) -> None:
         # 经典接口的 edit 要求全量规则字段，先取现有规则合并补丁
@@ -329,10 +353,10 @@ class IkuaiLegacyClient:
         if not isinstance(rule, dict):
             raise IkuaiLegacyError(f"MAC 规则 {rule_id} 不存在，可能已被删除")
         merged = {**rule, **payload, "id": rule_id}
-        await self.async_call("acl_mac", "edit", _classic_rule_payload(merged))
+        await self.async_call("acl_mac", "edit", _classic_rule_payload(merged), raise_on_error=True)
 
     async def delete_mac_rule(self, rule_id: int) -> None:
-        await self.async_call("acl_mac", "del", {"id": str(rule_id)})
+        await self.async_call("acl_mac", "del", {"id": str(rule_id)}, raise_on_error=True)
 
     async def get_arp_options(self) -> dict[str, Any]:
         return await self.async_call("arp", "show", {"TYPE": "options"})

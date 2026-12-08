@@ -212,7 +212,7 @@
         "name": "Block MACs from input"
       },
       "mac_unblock": {
-        "name": "Unblock MACs from input"
+        "name": "Delete MACs from input"
       }
     },
     "event": {

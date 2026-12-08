@@ -11,8 +11,16 @@ from homeassistant.helpers import device_registry as dr
 from .const import DOMAIN, LOGGER, MODE_BLACKLIST
 from .coordinator import IkuaiCoordinator, normalize_mac
 
-BLOCK_COMMENT = "由 Home Assistant 临时封禁"
+# 爱快经典接口 acl_mac/add 的 comment 字段不接受中文或空格（会返回 2005
+# "Invalid characters"）。留空即可，封禁规则靠 tagname 前缀识别。
+BLOCK_COMMENT = ""
 BLOCK_TAG_PREFIX = "HA_Block_"
+
+
+def block_tagname(mac: str) -> str:
+    """生成封禁规则的 tagname：爱快不接受冒号，用 MAC 去掉分隔符的后 6 位。"""
+    suffix = normalize_mac(mac).replace(":", "")[-6:].upper()
+    return f"{BLOCK_TAG_PREFIX}{suffix}"
 
 SERVICES: tuple[str, ...] = (
     "get_traffic_ranking",
@@ -156,7 +164,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             {
                 "mac": mac,
                 "enabled": "yes",
-                "tagname": f"{BLOCK_TAG_PREFIX}{mac[-5:].upper()}",
+                "tagname": block_tagname(mac),
                 "comment": BLOCK_COMMENT,
                 "expires": expires,
                 "strategy": "day",

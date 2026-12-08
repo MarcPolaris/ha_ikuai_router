@@ -212,7 +212,7 @@
         "name": "拉黑输入的 MAC"
       },
       "mac_unblock": {
-        "name": "解封输入的 MAC"
+        "name": "删除输入的 MAC"
       }
     },
     "event": {
