@@ -34,7 +34,7 @@ from .entity import (
     interfaces_device,
     main_device,
     maintenance_device,
-    network_device,
+    security_device,
 )
 
 
@@ -552,12 +552,12 @@ class IkuaiSystemSensor(IkuaiEntity, SensorEntity):
 
 
 class IkuaiNetworkSensor(IkuaiEntity, SensorEntity):
-    """网络与终端子设备传感器。"""
+    """策略中心子设备传感器。"""
 
     entity_description: IkuaiSensorDescription
 
     def __init__(self, coordinator: IkuaiCoordinator, desc: IkuaiSensorDescription) -> None:
-        super().__init__(coordinator, network_device(coordinator), f"net_{desc.key}")
+        super().__init__(coordinator, security_device(coordinator), f"net_{desc.key}")
         self.entity_description = desc
 
     @property

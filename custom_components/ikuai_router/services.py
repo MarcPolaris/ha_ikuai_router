@@ -153,7 +153,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         if security.get("mode") != MODE_BLACKLIST:
             raise ServiceValidationError(
                 "当前路由器为白名单模式，临时封禁会在白名单下变成放行。"
-                "请先在「安全中心 - 全局访问控制模式」切换到黑名单。"
+                "请先在「策略中心 - 全局访问控制模式」切换到黑名单。"
             )
 
         mac = normalize_mac(call.data["mac"])

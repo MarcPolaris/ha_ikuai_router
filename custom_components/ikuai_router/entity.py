@@ -50,7 +50,7 @@ def interfaces_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
 def security_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, f"{coordinator.gwid}_security")},
-        name="安全中心",
+        name="策略中心",
         manufacturer="iKuai",
         model="Access Control",
         via_device_id=coordinator.hub_device_id,
@@ -63,16 +63,6 @@ def maintenance_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
         name="系统维护",
         manufacturer="iKuai",
         model="Maintenance",
-        via_device_id=coordinator.hub_device_id,
-    )
-
-
-def network_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
-    return DeviceInfo(
-        identifiers={(DOMAIN, f"{coordinator.gwid}_network")},
-        name="网络与终端",
-        manufacturer="iKuai",
-        model="Network Services",
         via_device_id=coordinator.hub_device_id,
     )
 

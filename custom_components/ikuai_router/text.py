@@ -15,7 +15,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .coordinator import IkuaiCoordinator
-from .entity import IkuaiEntity, network_device
+from .entity import IkuaiEntity, security_device
 
 
 async def async_setup_entry(
@@ -32,7 +32,7 @@ class IkuaiMacInputText(IkuaiEntity, TextEntity, RestoreEntity):
     _attr_mode = TextMode.TEXT
 
     def __init__(self, coordinator: IkuaiCoordinator) -> None:
-        super().__init__(coordinator, network_device(coordinator), "mac_input")
+        super().__init__(coordinator, security_device(coordinator), "mac_input")
         self._attr_translation_key = "mac_input"
         self._mac_value: str | None = None
 

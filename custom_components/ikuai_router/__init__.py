@@ -112,7 +112,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
     await async_setup_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # 分组合并升级：删掉已无实体的旧「存储」子设备空壳。
+    # 分组合并升级：删掉已无实体的旧「存储」「网络与终端」子设备空壳。
     # 只按精确 identifier 匹配、且确认该设备下没有任何实体，避免误删。
     entity_registry = er.async_get(hass)
     used_device_ids = {
@@ -126,7 +126,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
             continue
         ids = device.identifiers
         is_obsolete = any(
-            ident[0] == DOMAIN and ident[1].startswith(f"{gwid}_disk_") for ident in ids
+            ident[0] == DOMAIN
+            and (ident[1].startswith(f"{gwid}_disk_") or ident[1] == f"{gwid}_network")
+            for ident in ids
         )
         if is_obsolete:
             device_registry.async_remove_device(device.id)
