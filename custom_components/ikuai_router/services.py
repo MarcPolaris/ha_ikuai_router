@@ -186,7 +186,19 @@ async def async_setup_services(hass: HomeAssistant) -> None:
 
     async def call_api(call: ServiceCall) -> ServiceResponse:
         coordinator = _coordinator(hass, call.data.get("device_id"))
-        return await coordinator.api.async_call(
+        api = coordinator.api
+        if hasattr(api, "_sess_key"):
+            # 密码档（经典接口）：path 当 func_name，method 当 action（默认 show）
+            action = (call.data.get("method") or "show").lower()
+            if action in ("get", "read"):
+                action = "show"
+            params = call.data.get("params")
+            if isinstance(params, str):
+                import json
+
+                params = json.loads(params) if params.strip() else {}
+            return await api.async_call(call.data["path"], action, params or {})
+        return await api.async_call(
             call.data.get("method", "GET"),
             call.data["path"],
             params=call.data.get("params"),

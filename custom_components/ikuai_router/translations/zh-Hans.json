@@ -3,10 +3,12 @@
     "step": {
       "user": {
         "title": "连接 iKuai 路由器",
-        "description": "填入路由器地址与 OpenAPI 令牌。{token_help}\n集成会自动识别 HTTPS/HTTP 与端口。",
+        "description": "推荐填路由器管理账号密码（完整读写权限）；也可以只填 OpenAPI 令牌（只读）。密码和令牌至少填一个。{password_help}\n{token_help}\n集成会自动识别 HTTPS/HTTP 与端口。",
         "data": {
           "host": "路由器地址",
-          "token": "OpenAPI 令牌",
+          "legacy_username": "管理账号（推荐）",
+          "legacy_password": "管理密码（推荐）",
+          "token": "OpenAPI 令牌（只读，可选）",
           "verify_ssl": "校验 SSL 证书（自签证书请关闭）"
         }
       },
@@ -19,13 +21,14 @@
       }
     },
     "error": {
-      "invalid_auth": "令牌无效或已被禁用",
+      "invalid_auth": "账号密码或令牌无效",
       "cannot_connect": "无法连接路由器，请检查地址与网络",
       "unsupported_firmware": "该固件不支持 OpenAPI v4（需要 iKuai 4.0 及以上）",
       "legacy_auth": "账号密码登录失败，请检查后重试",
       "legacy_required": "启用传统接口需要同时填写账号和密码",
       "unknown": "未知错误，请查看日志",
-      "tracker_not_found": "找不到这些终端：请检查设备名或 MAC 是否写对"
+      "tracker_not_found": "找不到这些终端：请检查设备名或 MAC 是否写对",
+      "auth_required": "请填写管理密码或 OpenAPI 令牌"
     },
     "abort": {
       "already_configured": "该路由器已经添加过了",

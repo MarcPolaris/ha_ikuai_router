@@ -16,7 +16,6 @@ from .api import (
 )
 from .const import (
     CONF_BASE_URL,
-    CONF_ENABLE_LEGACY,
     CONF_LEGACY_PASSWORD,
     CONF_LEGACY_USERNAME,
     CONF_TOKEN,
@@ -34,32 +33,48 @@ IkuaiConfigEntry = ConfigEntry[IkuaiCoordinator]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> bool:
-    """建立 API / 协调器并转发各平台。"""
+    """建立 API / 协调器并转发各平台。
+
+    两档认证：
+    - 填了管理账号密码 → 经典接口客户端作为主通道（读 + 写，全功能）
+    - 只填令牌 → OpenAPI REST 客户端（只读，兼容旧配置）
+    """
     host = entry.data[CONF_HOST]
-    token = entry.data[CONF_TOKEN]
+    token = entry.data.get(CONF_TOKEN, "")
     verify_ssl = bool(entry.data.get(CONF_VERIFY_SSL, False))
     session = async_get_clientsession(hass, verify_ssl=verify_ssl)
 
+    username = entry.options.get(CONF_LEGACY_USERNAME) or entry.data.get(CONF_LEGACY_USERNAME)
+    password = entry.options.get(CONF_LEGACY_PASSWORD) or entry.data.get(CONF_LEGACY_PASSWORD)
+    password_mode = bool(username and password)
+
     base_url = entry.data.get(CONF_BASE_URL)
     if not base_url:
-        try:
-            base_url, _info, _headers = await async_detect_base_url(session, host, token, verify_ssl)
-        except IkuaiAuthError as err:
-            raise ConfigEntryNotReady(f"令牌无效: {err}") from err
-        except IkuaiConnectionError as err:
-            raise ConfigEntryNotReady(f"无法连接路由器: {err}") from err
-
-    api = IkuaiApi(session, base_url, token, verify_ssl)
+        if password_mode:
+            base_url = f"https://{host}"
+        else:
+            try:
+                base_url, _info, _headers = await async_detect_base_url(
+                    session, host, token, verify_ssl
+                )
+            except IkuaiAuthError as err:
+                raise ConfigEntryNotReady(f"令牌无效: {err}") from err
+            except IkuaiConnectionError as err:
+                raise ConfigEntryNotReady(f"无法连接路由器: {err}") from err
 
     legacy: IkuaiLegacyClient | None = None
-    if entry.options.get(CONF_ENABLE_LEGACY):
-        username = entry.options.get(CONF_LEGACY_USERNAME)
-        password = entry.options.get(CONF_LEGACY_PASSWORD)
-        if username and password:
-            legacy = IkuaiLegacyClient(session, base_url, username, password, verify_ssl)
-            if not await legacy.async_login():
-                LOGGER.warning("iKuai 传统接口登录失败，相关实体将不可用")
-                legacy = None
+    if password_mode:
+        legacy = IkuaiLegacyClient(session, base_url, username, password, verify_ssl)
+        if not await legacy.async_login():
+            raise ConfigEntryNotReady("iKuai 管理账号登录失败，请检查用户名密码")
+
+    rest_api: IkuaiApi | None = None
+    if token:
+        rest_api = IkuaiApi(session, base_url, token, verify_ssl)
+
+    # 密码档：legacy 客户端就是全功能主通道；令牌档：REST 为主
+    api = legacy if legacy is not None else rest_api
+    assert api is not None, "至少需要管理密码或 OpenAPI 令牌之一"
 
     scan_interval = int(
         entry.options.get(CONF_SCAN_INTERVAL)

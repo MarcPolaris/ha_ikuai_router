@@ -43,7 +43,8 @@ from .const import (
 from .coordinator import IkuaiCoordinator, normalize_mac
 from .legacy import IkuaiLegacyClient
 
-TOKEN_HELP = "路由器后台 → 系统设置 → 爱快云/API → 新建令牌"
+TOKEN_HELP = "令牌路径：路由器后台 → 系统设置 → 爱快云/API → 新建令牌（只读）"
+PASSWORD_HELP = "推荐填管理账号密码（全功能）；密码和令牌至少填一个"
 MAC_RE = re.compile(r"^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$")
 
 
@@ -59,58 +60,90 @@ class IkuaiRouterConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
-            token = user_input[CONF_TOKEN].strip()
+            username = (user_input.get(CONF_LEGACY_USERNAME) or "").strip()
+            password = user_input.get(CONF_LEGACY_PASSWORD) or ""
+            token = (user_input.get(CONF_TOKEN) or "").strip()
             verify_ssl = bool(user_input.get(CONF_VERIFY_SSL, False))
             session = async_get_clientsession(self.hass, verify_ssl=verify_ssl)
 
-            try:
-                base_url, info, _headers = await async_detect_base_url(
-                    session, host, token, verify_ssl
-                )
-            except IkuaiAuthError:
-                errors["base"] = "invalid_auth"
-            except IkuaiConnectionError:
-                errors["base"] = "cannot_connect"
-            except IkuaiApiError:
-                errors["base"] = "unsupported_firmware"
-            except Exception:  # noqa: BLE001
-                LOGGER.exception("iKuai 配置校验异常")
-                errors["base"] = "unknown"
+            sysinfo: dict[str, Any] = {}
+            base_url: str | None = None
+
+            if username and password:
+                # 密码档：直接登录取 sysinfo
+                for scheme in ("https", "http"):
+                    client = IkuaiLegacyClient(
+                        session, f"{scheme}://{host}", username, password, verify_ssl
+                    )
+                    if await client.async_login():
+                        info = await client.get_system()
+                        sysinfo = info.get("sysinfo", {}) if isinstance(info, dict) else {}
+                        if sysinfo:
+                            base_url = f"{scheme}://{host}"
+                            break
+                if not sysinfo:
+                    errors["base"] = "invalid_auth"
+            elif token:
+                try:
+                    base_url, info, _headers = await async_detect_base_url(
+                        session, host, token, verify_ssl
+                    )
+                except IkuaiAuthError:
+                    errors["base"] = "invalid_auth"
+                except IkuaiConnectionError:
+                    errors["base"] = "cannot_connect"
+                except IkuaiApiError:
+                    errors["base"] = "unsupported_firmware"
+                except Exception:  # noqa: BLE001
+                    LOGGER.exception("iKuai 配置校验异常")
+                    errors["base"] = "unknown"
+                else:
+                    sysinfo = info.get("sysinfo", {}) if isinstance(info, dict) else {}
             else:
-                sysinfo = info.get("sysinfo", {}) if isinstance(info, dict) else {}
+                errors["base"] = "auth_required"
+
+            if not errors:
+                assert base_url is not None
                 gwid = str(sysinfo.get("gwid") or base_url)
                 await self.async_set_unique_id(gwid)
                 self._abort_if_unique_id_configured()
 
                 title = sysinfo.get("hostname") or host
-                version = (sysinfo.get("verinfo") or {}).get("version")
-                if version:
-                    title = f"{title} ({version})"
 
-                return self.async_create_entry(
-                    title=title,
-                    data={
-                        CONF_HOST: host,
-                        CONF_TOKEN: token,
-                        CONF_BASE_URL: base_url,
-                        CONF_VERIFY_SSL: verify_ssl,
-                        CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
-                    },
-                )
+                data: dict[str, Any] = {
+                    CONF_HOST: host,
+                    CONF_BASE_URL: base_url,
+                    CONF_VERIFY_SSL: verify_ssl,
+                    CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
+                }
+                if username and password:
+                    data[CONF_LEGACY_USERNAME] = username
+                    data[CONF_LEGACY_PASSWORD] = password
+                else:
+                    data[CONF_TOKEN] = token
+
+                return self.async_create_entry(title=title, data=data)
 
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_HOST, default="192.168.2.1"): str,
-                    vol.Required(CONF_TOKEN): selector.TextSelector(
+                    vol.Optional(CONF_LEGACY_USERNAME, default="admin"): str,
+                    vol.Optional(CONF_LEGACY_PASSWORD): selector.TextSelector(
+                        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                    ),
+                    vol.Optional(CONF_TOKEN): selector.TextSelector(
                         selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                     ),
                     vol.Optional(CONF_VERIFY_SSL, default=False): bool,
                 }
             ),
             errors=errors,
-            description_placeholders={"token_help": TOKEN_HELP},
+            description_placeholders={
+                "password_help": PASSWORD_HELP,
+                "token_help": TOKEN_HELP,
+            },
         )
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> ConfigFlowResult:

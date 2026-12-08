@@ -3,10 +3,12 @@
     "step": {
       "user": {
         "title": "Connect to iKuai router",
-        "description": "Enter the router address and an OpenAPI token. {token_help}\nHTTP/HTTPS and port are detected automatically.",
+        "description": "Recommended: enter the router admin username and password (full read/write access). Alternatively an OpenAPI token (read-only) also works - fill at least one. {password_help}\n{token_help}\nHTTP/HTTPS and port are detected automatically.",
         "data": {
           "host": "Router address",
-          "token": "OpenAPI token",
+          "legacy_username": "Admin username (recommended)",
+          "legacy_password": "Admin password (recommended)",
+          "token": "OpenAPI token (read-only, optional)",
           "verify_ssl": "Verify SSL certificate (disable for self-signed)"
         }
       },
@@ -19,13 +21,14 @@
       }
     },
     "error": {
-      "invalid_auth": "Invalid or disabled token",
+      "invalid_auth": "Invalid credentials (wrong password or disabled token)",
       "cannot_connect": "Cannot reach the router, check the address and network",
       "unsupported_firmware": "This firmware has no OpenAPI v4 (iKuai 4.0+ required)",
       "legacy_auth": "Login with username/password failed",
       "legacy_required": "Enabling legacy API requires both username and password",
       "unknown": "Unexpected error, check the logs",
-      "tracker_not_found": "Could not resolve these trackers, check the name or MAC"
+      "tracker_not_found": "Could not resolve these trackers, check the name or MAC",
+      "auth_required": "Please fill the admin password or an OpenAPI token"
     },
     "abort": {
       "already_configured": "This router is already configured",

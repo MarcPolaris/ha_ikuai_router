@@ -175,7 +175,7 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ) = (safe(i) for i in range(18))
 
         if not sys_res:
-            raise UpdateFailed("无法读取系统信息，请检查令牌权限与网络连通性")
+            raise UpdateFailed("无法读取系统信息，请检查网络连通性与登录凭据")
 
         data: dict[str, Any] = {
             "system": self._parse_system(sys_res, iface_res, v6_res, wifi_res),

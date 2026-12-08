@@ -1,12 +1,23 @@
-"""iKuai 传统接口（/Action/call）客户端。
+"""iKuai 经典接口（/Action/call）客户端。
 
-用途：OpenAPI v4 没有覆盖到的少量控制项——ARP 绑定校验、智能流控开关、
-WAN 口重连。这部分必须用账号密码登录换取 ``sess_key``，令牌认证在这里无效，
-因此仅在用户于集成选项里显式开启时才启用。
+两档认证里的「密码档」：只要在集成里填了路由器管理账号密码，
+全部数据与控制都走这里——权限比 OpenAPI 令牌（只读）完整得多：
+
+- 监控读取（sysinfo / 终端 / 接口 / IPv6 / 消息 / 上下线历史…）
+- 配置读写（MAC 访问控制、静态分配、重启计划、备份、升级检测…）
+
+返回结构刻意对齐原 OpenAPI REST 的形状，协调器的解析层无需感知
+当前用的是哪一档。仅填令牌的旧配置仍走 REST（只读）。
+
+注意：iKuai 对 /Action/call 有突发请求防护（code 2005「Invalid
+characters」），这里做了串行化 + 调用间隔 + 自动重试。
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json as _json
+import time as _time
 from typing import Any
 
 import aiohttp
@@ -14,6 +25,8 @@ import aiohttp
 from .const import LOGGER
 
 REQUEST_TIMEOUT = 12
+CALL_INTERVAL = 0.15  # 调用间隔，避免触发路由器突发防护
+RETRY_BACKOFF = (0.8, 1.6, 3.0)  # 2005 限流重试间隔
 
 
 class IkuaiLegacyError(Exception):
@@ -25,7 +38,7 @@ class IkuaiLegacyAuthError(IkuaiLegacyError):
 
 
 class IkuaiLegacyClient:
-    """基于 sess_key Cookie 的传统接口客户端。"""
+    """基于 sess_key Cookie 的经典接口客户端（密码档主通道）。"""
 
     def __init__(
         self,
@@ -41,16 +54,22 @@ class IkuaiLegacyClient:
         self._password = password
         self._verify_ssl = verify_ssl
         self._sess_key: str | None = None
+        self._lock = asyncio.Lock()
+        self._last_call = 0.0
         self.available = False
+
+    @property
+    def base_url(self) -> str:
+        return self._base
 
     # ------------------------------------------------------------------ 登录
     async def async_login(self) -> bool:
         """登录并保存 sess_key。失败返回 False（不抛异常，避免拖垮整个集成）。"""
         body = {
             "username": self._username,
-            "passwd": self._password,
-            "pass": self._password,
-            "remember_password": "true",
+            "passwd": hashlib.md5(self._password.encode()).hexdigest(),
+            "passcode": "",
+            "login": True,
         }
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
@@ -61,7 +80,7 @@ class IkuaiLegacyClient:
                     ssl=None if self._verify_ssl else False,
                 ) as resp:
                     payload = await _safe_json(resp)
-                    cookies = {c.key: c.value for c in resp.cookies}
+                    cookies = {k: m.value for k, m in resp.cookies.items()}
         except Exception as err:  # noqa: BLE001
             LOGGER.debug("iKuai 传统接口登录失败: %s", err)
             self.available = False
@@ -70,7 +89,7 @@ class IkuaiLegacyClient:
         key = cookies.get("sess_key") or payload.get("sess_key")
         if not key:
             LOGGER.warning(
-                "iKuai 传统接口登录被拒绝（%s），依赖该接口的实体将不可用",
+                "iKuai 登录被拒绝（%s），密码档功能不可用",
                 payload.get("message", "无 sess_key"),
             )
             self.available = False
@@ -85,17 +104,40 @@ class IkuaiLegacyClient:
         return {
             "Cookie": f"username={self._username}; login=1; sess_key={self._sess_key}",
             "Content-Type": "application/json;charset=UTF-8",
+            "Referer": f"{self._base}/",
         }
 
     # ------------------------------------------------------------------ 调用
     async def async_call(
-        self, func_name: str, action: str, param: dict[str, Any] | None = None, *, _retry: bool = True
+        self,
+        func_name: str,
+        action: str = "show",
+        param: dict[str, Any] | None = None,
+        *,
+        _retry: bool = True,
     ) -> dict[str, Any]:
-        """调用 ``/Action/call``，返回 Data/results 数据段。"""
+        """调用 ``/Action/call``，串行化并自动重登/重试。"""
+        async with self._lock:
+            return await self._call_locked(func_name, action, param, _retry=_retry)
+
+    async def _call_locked(
+        self,
+        func_name: str,
+        action: str,
+        param: dict[str, Any] | None,
+        *,
+        _retry: bool = True,
+    ) -> dict[str, Any]:
         if not self._sess_key and not await self.async_login():
             raise IkuaiLegacyAuthError("未登录")
 
+        # 节流：两次调用之间保持最小间隔
+        wait = CALL_INTERVAL - (_time.monotonic() - self._last_call)
+        if wait > 0:
+            await asyncio.sleep(wait)
+
         body = {"func_name": func_name, "action": action, "param": param or {}}
+        payload: dict[str, Any] = {}
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
                 async with self._session.post(
@@ -107,22 +149,191 @@ class IkuaiLegacyClient:
                     payload = await _safe_json(resp)
         except Exception as err:  # noqa: BLE001
             raise IkuaiLegacyError(str(err)) from err
+        finally:
+            self._last_call = _time.monotonic()
 
-        if payload.get("code") == 10014 or payload.get("Result") == 10014:
-            # 会话过期：重新登录后重试一次
+        code = payload.get("code")
+
+        # 突发防护限流：退避重试
+        if code == 2005:
+            for backoff in RETRY_BACKOFF:
+                await asyncio.sleep(backoff)
+                return await self._call_locked(func_name, action, param, _retry=_retry)
+            LOGGER.debug("iKuai %s 持续限流（2005），本轮放弃", func_name)
+            return {}
+
+        # 会话过期：重登后重试一次
+        if code in (1008, 10014) or payload.get("Result") == 10014:
             self._sess_key = None
             if _retry and await self.async_login():
-                return await self.async_call(func_name, action, param, _retry=False)
+                return await self._call_locked(func_name, action, param, _retry=False)
             raise IkuaiLegacyAuthError("会话已过期")
 
-        if payload.get("code") not in (0, None) and payload.get("Result") != 30000:
-            LOGGER.debug("传统接口 %s/%s 返回 %s", func_name, action, payload.get("message"))
+        if code not in (0, None) and payload.get("Result") != 30000:
+            LOGGER.debug(
+                "iKuai %s/%s 返回 code=%s message=%s",
+                func_name,
+                action,
+                code,
+                payload.get("message"),
+            )
             return {}
 
         data = payload.get("results") or payload.get("Data") or {}
         return data if isinstance(data, dict) else {}
 
-    # -------------------------------------------------------------- 具体能力
+    # ================================================================ 监控读取
+    # 以下方法的返回结构与 OpenAPI REST 完全一致，协调器无需区分档位。
+
+    async def get_system(self) -> dict[str, Any]:
+        return await self.async_call("monitor_system", "show", {"TYPE": "sysinfo"})
+
+    async def get_clients(self) -> dict[str, Any]:
+        return await self.async_call(
+            "monitor_lanip",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "today_total", "ORDER": "desc", "LIMIT": 500},
+        )
+
+    async def get_interfaces(self) -> dict[str, Any]:
+        stream = await self.async_call("monitor_iface", "show", {"TYPE": "iface_stream"})
+        check = await self.async_call("monitor_iface", "show", {"TYPE": "iface_check"})
+        return {
+            "iface_stream": stream.get("iface_stream", []),
+            "iface_check": check.get("iface_check", []),
+        }
+
+    async def get_wireless(self) -> dict[str, Any]:
+        # x86/虚拟机固件无无线（X-Support-wifi: 0）；有无线时回真实数据
+        res = await self.async_call("wifi", "show", {})
+        return res or {}
+
+    async def get_wireless_score(self) -> dict[str, Any]:
+        return {}
+
+    async def get_ipv6_traffic(self) -> dict[str, Any]:
+        return await self.async_call("ipv6_stream", "show", {})
+
+    async def get_traffic_summary(self) -> dict[str, Any]:
+        """终端流量排行：以「今日流量」为准，上/下行用累计值近似。"""
+        res = await self.async_call(
+            "monitor_lanip",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "today_total", "ORDER": "desc", "LIMIT": 100},
+        )
+        rows = res.get("data", []) if isinstance(res, dict) else []
+        terminal = [
+            {
+                "mac": row.get("mac"),
+                "ip_addr": row.get("ip_addr"),
+                "comment": row.get("termname") or row.get("comment"),
+                "username": row.get("username"),
+                "sum_total": row.get("today_total"),
+                "sum_total_up": row.get("total_up"),
+                "sum_total_down": row.get("total_down"),
+            }
+            for row in rows
+            if isinstance(row, dict)
+        ]
+        return {
+            "terminal": terminal,
+            "terminal_total": res.get("total", len(terminal)),
+            "terminal_total_flow": sum(int(t.get("sum_total") or 0) for t in terminal),
+        }
+
+    async def get_offline_clients(self, limit: int = 20) -> dict[str, Any]:
+        res = await self.async_call(
+            "audit_terminal_log",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "logout_time", "ORDER": "desc", "LIMIT": limit},
+        )
+        rows = res.get("data", []) if isinstance(res, dict) else []
+        return {
+            "offline_data": [
+                {**row, "client_vendor": row.get("systype")}
+                for row in rows
+                if isinstance(row, dict)
+            ]
+        }
+
+    async def get_protocol_stats(self, mac: str, ip: str) -> dict[str, Any]:
+        # 经典接口无单终端协议统计，服务层返回空列表
+        return {"data": []}
+
+    # ------------------------------------------------------------------ 日志
+    async def get_message_center(self) -> dict[str, Any]:
+        return await self.async_call(
+            "msgcenter",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "id", "ORDER": "desc", "LIMIT": 30},
+        )
+
+    async def get_presence_log(self) -> dict[str, Any]:
+        return await self.async_call(
+            "audit_terminal_log",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "id", "ORDER": "desc", "LIMIT": 20},
+        )
+
+    async def get_terminal_directory(self) -> dict[str, str]:
+        """从「终端上下线历史」整理 mac → 名称 的名录。"""
+        res = await self.async_call(
+            "audit_terminal_log",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "id", "ORDER": "desc", "LIMIT": 2000},
+        )
+        directory: dict[str, str] = {}
+        for item in res.get("data", []) if isinstance(res, dict) else []:
+            if not isinstance(item, dict):
+                continue
+            mac = str(item.get("mac") or "").strip().lower().replace("-", ":")
+            name = str(item.get("termname") or item.get("comment") or "").strip()
+            if not mac or not name or name == "--":
+                continue
+            directory.setdefault(mac, name)
+        return directory
+
+    async def get_system_log(self) -> dict[str, Any]:
+        """系统事件：经典接口用「告警」当来源（msgcenter 覆盖大部分场景）。"""
+        return await self.async_call(
+            "warning", "show", {"TYPE": "total,data", "ORDER_BY": "id", "ORDER": "desc", "LIMIT": 20}
+        )
+
+    async def get_ddns_log(self) -> dict[str, Any]:
+        return {}
+
+    async def get_wireless_log(self) -> dict[str, Any]:
+        return {}
+
+    # ================================================================ 安全控制
+    async def get_mac_mode(self) -> dict[str, Any]:
+        return await self.async_call("acl_mac", "show", {"TYPE": "acl_mac"})
+
+    async def get_mac_rules(self) -> dict[str, Any]:
+        return await self.async_call(
+            "acl_mac",
+            "show",
+            {"TYPE": "total,data", "ORDER_BY": "id", "ORDER": "asc", "LIMIT": 500},
+        )
+
+    async def set_mac_mode(self, mode: int) -> None:
+        await self.async_call("acl_mac", "seting", {"acl_mac": mode})
+
+    async def add_mac_rule(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self.async_call("acl_mac", "add", _classic_rule_payload(payload))
+
+    async def update_mac_rule(self, rule_id: int, payload: dict[str, Any]) -> None:
+        # 经典接口的 edit 要求全量规则字段，先取现有规则合并补丁
+        rules = (await self.get_mac_rules()).get("data", [])
+        rule = next((r for r in rules if r.get("id") == rule_id), None)
+        if not isinstance(rule, dict):
+            raise IkuaiLegacyError(f"MAC 规则 {rule_id} 不存在，可能已被删除")
+        merged = {**rule, **payload, "id": rule_id}
+        await self.async_call("acl_mac", "edit", _classic_rule_payload(merged))
+
+    async def delete_mac_rule(self, rule_id: int) -> None:
+        await self.async_call("acl_mac", "del", {"id": str(rule_id)})
+
     async def get_arp_options(self) -> dict[str, Any]:
         return await self.async_call("arp", "show", {"TYPE": "options"})
 
@@ -135,12 +346,84 @@ class IkuaiLegacyClient:
     async def set_stream_control(self, enabled: bool) -> None:
         await self.async_call("stream_control", "seting", {"stream_ctl_mode": 1 if enabled else 0})
 
+    # ================================================================ 系统维护
+    async def get_backup(self) -> dict[str, Any]:
+        return await self.async_call("backup", "show", {"TYPE": "backup_info"})
+
+    async def trigger_backup(self) -> None:
+        await self.async_call("backup", "create", {})
+
+    async def get_upgrade(self) -> dict[str, Any]:
+        return await self.async_call("upgrade", "show", {"TYPE": "data,fileinfo"})
+
+    async def get_upgrade_status(self) -> dict[str, Any]:
+        res = await self.async_call("upgrade", "show", {"TYPE": "auto_upgrade"})
+        auto = res.get("auto_upgrade", {}) if isinstance(res, dict) else {}
+        # 经典接口字段名是 auto_upgrade_status(x)，REST 是 status(x)
+        return {
+            "auto_upgrade": {
+                "status": auto.get("status", auto.get("auto_upgrade_status")),
+                "status_msg": auto.get("status_msg", auto.get("auto_upgrade_status_msg", "")),
+            }
+        }
+
+    async def check_upgrade(self) -> None:
+        await self.async_call("upgrade", "check_newest_ver", {})
+
+    async def start_upgrade(self) -> None:
+        raise IkuaiLegacyError(
+            "密码模式暂不支持一键升级，请在路由器管理页执行；"
+            "检测更新按钮不受影响"
+        )
+
+    async def get_disks(self) -> dict[str, Any]:
+        return await self.async_call("disk_mgmt", "show", {})
+
+    async def get_dhcp_static(self) -> dict[str, Any]:
+        return await self.async_call("dhcp_static", "show", {"TYPE": "static_total,static_data"})
+
+    async def get_reboot_schedules(self) -> dict[str, Any]:
+        return await self.async_call("reboots", "show", {"TYPE": "total,data", "limit": "0,50"})
+
+    async def add_reboot_schedule(self, payload: dict[str, Any]) -> None:
+        await self.async_call("reboots", "add", payload)
+
+    async def delete_reboot_schedule(self, schedule_id: int) -> None:
+        await self.async_call("reboots", "del", {"id": str(schedule_id)})
+
     async def reconnect_wan(self, interface_id: int = 1) -> None:
         """重拨指定 WAN 口（PPPoE 重连）。"""
         await self.async_call("wan", "link_pppoe_reconnect", {"id": interface_id})
 
     async def reboot(self) -> None:
         await self.async_call("reboots", "reboots", {})
+
+
+def _classic_rule_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """把 HA 侧的规则 payload 转成经典接口接受的形状。
+
+    主要差异是 ``time``：REST 接受 ``"00:00-23:59"`` 字符串，
+    经典接口要求 ``{"object": {}, "custom": [...]}`` 对象。
+    """
+    out = {k: v for k, v in payload.items() if k != "time"}
+    time_val = payload.get("time")
+    if isinstance(time_val, dict):
+        out["time"] = time_val
+    elif isinstance(time_val, str) and "-" in time_val:
+        start, _, end = time_val.partition("-")
+        out["time"] = {
+            "object": {},
+            "custom": [
+                {
+                    "start_time": start.strip(),
+                    "end_time": end.strip(),
+                    "type": "weekly",
+                    "weekdays": "1234567",
+                    "comment": "",
+                }
+            ],
+        }
+    return out
 
 
 async def _safe_json(resp: aiohttp.ClientResponse) -> dict[str, Any]:
@@ -155,11 +438,9 @@ async def _safe_json(resp: aiohttp.ClientResponse) -> dict[str, Any]:
     else:  # pragma: no cover - 兜底
         text = raw.decode("utf-8", errors="ignore")
 
-    import json
-
     text = text.replace('"data":timeout', '"data":[]')
     try:
-        data = json.loads(text, strict=False)
-    except json.JSONDecodeError:
+        data = _json.loads(text, strict=False)
+    except _json.JSONDecodeError:
         return {}
     return data if isinstance(data, dict) else {}
