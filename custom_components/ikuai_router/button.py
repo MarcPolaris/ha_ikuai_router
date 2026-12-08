@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .api import IkuaiPermissionError
 from .const import LOGGER, MODE_BLACKLIST
 from .coordinator import IkuaiCoordinator, normalize_mac
-from .entity import IkuaiEntity, maintenance_device, security_device
+from .entity import IkuaiEntity, maintenance_device, network_device
 from .services import BLOCK_COMMENT, BLOCK_TAG_PREFIX
 from .text import _parse_macs
 
@@ -212,7 +212,7 @@ class IkuaiMacActionButton(IkuaiEntity, ButtonEntity):
     """拉黑 / 解封 MAC 输入框里的终端（黑名单模式，复用服务的规则格式）。"""
 
     def __init__(self, coordinator: IkuaiCoordinator, block: bool) -> None:
-        super().__init__(coordinator, security_device(coordinator), "mac_block" if block else "mac_unblock")
+        super().__init__(coordinator, network_device(coordinator), "mac_block" if block else "mac_unblock")
         self._block = block
         self._attr_translation_key = "mac_block" if block else "mac_unblock"
         self._attr_icon = "mdi:shield-off-outline" if block else "mdi:shield-check-outline"
