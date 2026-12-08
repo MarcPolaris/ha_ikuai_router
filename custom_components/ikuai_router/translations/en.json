@@ -197,7 +197,7 @@
         "name": "Reboot router"
       },
       "reconnect_wan": {
-        "name": "Reconnect WAN1"
+        "name": "Reconnect {wan}"
       },
       "check_upgrade": {
         "name": "Check for updates"

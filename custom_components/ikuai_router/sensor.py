@@ -1,6 +1,7 @@
 """iKuai Router 传感器平台。"""
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,12 +21,13 @@ from homeassistant.const import (
     UnitOfTime,
     UnitOfTemperature,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_ENABLE_CLIENTS, CONF_TRACKERS
+from .const import CONF_ENABLE_CLIENTS, CONF_TRACKERS, LOGGER
 from .coordinator import IkuaiCoordinator, normalize_mac
 from .entity import (
     IkuaiEntity,
@@ -452,12 +454,18 @@ async def async_setup_entry(
 
     # 接口相关
     interfaces = data.get("interfaces", {})
+    # 已配置的 WAN 口（iface_check 里存在的）全部默认启用：
+    # wan2 配置了就亮，没配置就不创建；断线只是状态变化，不影响启用
+    configured_wans = set(data.get("configured_wans") or ())
     wan_names = sorted(n for n, v in interfaces.items() if v.get("is_wan"))
     first_wan = wan_names[0] if wan_names else None
     lan_names = sorted(n for n in interfaces if n.startswith("lan"))
-    default_on = {n for n in (first_wan, lan_names[0] if lan_names else None) if n}
+    default_on = configured_wans | ({lan_names[0]} if lan_names else set())
 
     for name, iface in interfaces.items():
+        if iface.get("is_wan") and name not in configured_wans and name != first_wan:
+            # 只在实时流里冒出来、配置里没有的 WAN 口：跳过，不建实体
+            continue
         for desc in INTERFACE_SENSORS:
             enabled = name in default_on
             entities.append(IkuaiInterfaceSensor(coordinator, desc, name, enabled))
@@ -484,6 +492,44 @@ async def async_setup_entry(
                 entities.append(IkuaiClientSensor(coordinator, desc, mac))
 
     async_add_entities(entities)
+
+    # 旧版本把次要 WAN 口的传感器注册成默认禁用；现在配置存在就该亮。
+    # 只清 integration 自己加的禁用标记，用户手动禁用的不动；
+    # 解禁后重载一次条目让实体真正出现（重载后没有可解禁的，不会再触发）。
+    registry = er.async_get(hass)
+    unblocked = False
+    candidates: list[str] = []
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.domain not in ("sensor", "binary_sensor"):
+            continue
+        if entity.disabled_by is None:
+            continue
+        candidates.append(f"{entity.entity_id}({entity.disabled_by})")
+        # RegistryDisabler 在 HA 2026.12 改名 RegistryEntryDisabler，直接比字符串最稳
+        if str(entity.disabled_by or "") != "integration":
+            continue
+        uid = entity.unique_id or ""
+        if not any(
+            uid.startswith(f"{coordinator.gwid}_iface_{wan}_")
+            for wan in (data.get("configured_wans") or ())
+        ):
+            continue
+        registry.async_update_entity(entity.entity_id, disabled_by=None)
+        unblocked = True
+    LOGGER.info(
+        "iKuai WAN 传感器解禁检查: configured_wans=%s, 候选=%s, 解禁=%s",
+        sorted(data.get("configured_wans") or ()),
+        candidates,
+        unblocked,
+    )
+    if unblocked:
+        entry.async_create_task(hass, _reload_after_unblock(hass, entry))
+
+
+async def _reload_after_unblock(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """解禁后稍等片刻再重载，避免和正在进行的 setup 撞车。"""
+    await asyncio.sleep(3)
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 class IkuaiSystemSensor(IkuaiEntity, SensorEntity):

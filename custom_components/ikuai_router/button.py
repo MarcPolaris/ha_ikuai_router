@@ -43,15 +43,6 @@ BUTTONS: Final = (
         notify="已提交重启请求，路由器将在约 1 分钟后重启。",
     ),
     IkuaiButtonDescription(
-        key="reconnect_wan",
-        translation_key="reconnect_wan",
-        icon="mdi:wan",
-        entity_category=EntityCategory.CONFIG,
-        action="reconnect_wan",
-        needs_legacy=True,
-        notify="已向 WAN1 发起 PPPoE 重拨。",
-    ),
-    IkuaiButtonDescription(
         key="check_upgrade",
         translation_key="check_upgrade",
         icon="mdi:cloud-search",
@@ -124,6 +115,43 @@ async def async_setup_entry(
     _sync_wake_buttons()
     entry.async_on_unload(coordinator.async_add_listener(_sync_wake_buttons))
 
+    # 每个已配置的 WAN 口一个「重拨」按钮，跟随路由器配置增删
+    added_wan: set[str] = set()
+
+    @callback
+    def _sync_wan_buttons() -> None:
+        if coordinator.legacy is None:
+            return
+        wans = set(coordinator.data.get("configured_wans") or ())
+        valid = {f"{coordinator.gwid}_reconnect_{name}" for name in wans}
+
+        new_entities = []
+        for name in sorted(wans):
+            uid = f"{coordinator.gwid}_reconnect_{name}"
+            if uid in added_wan:
+                continue
+            new_entities.append(IkuaiWanReconnectButton(coordinator, name, uid))
+            added_wan.add(uid)
+        if new_entities:
+            async_add_entities(new_entities, True)
+
+        registry = er.async_get(hass)
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if entity.domain != "button":
+                continue
+            uid = entity.unique_id or ""
+            # 旧版静态「重拨 WAN1」按钮（btn_reconnect_wan）已由动态按钮取代
+            stale = uid == f"{coordinator.gwid}_btn_reconnect_wan"
+            if not stale and (
+                not uid.startswith(f"{coordinator.gwid}_reconnect_") or uid in valid
+            ):
+                continue
+            registry.async_remove(entity.entity_id)
+            added_wan.discard(uid)
+
+    _sync_wan_buttons()
+    entry.async_on_unload(coordinator.async_add_listener(_sync_wan_buttons))
+
 
 class IkuaiButton(IkuaiEntity, ButtonEntity):
     """执行一次性动作。"""
@@ -141,9 +169,6 @@ class IkuaiButton(IkuaiEntity, ButtonEntity):
         try:
             if action == "reboot":
                 await self._reboot()
-            elif action == "reconnect_wan":
-                if self.coordinator.legacy:
-                    await self.coordinator.legacy.reconnect_wan(1)
             elif action == "check_upgrade":
                 await api.check_upgrade()
             elif action == "backup":
@@ -301,3 +326,34 @@ class IkuaiWakeButton(IkuaiEntity, ButtonEntity):
         await self.coordinator.send_wol(self._mac)
         client = (self.coordinator.data or {}).get("clients", {}).get(self._mac, {})
         LOGGER.info("已向 %s 发送网络唤醒魔术包", client.get("name", self._mac))
+
+
+class IkuaiWanReconnectButton(IkuaiEntity, ButtonEntity):
+    """对指定 WAN 口发起 PPPoE 重拨（跟随路由器 WAN 配置动态增删）。"""
+
+    def __init__(self, coordinator: IkuaiCoordinator, iface_name: str, uid: str) -> None:
+        super().__init__(coordinator, maintenance_device(coordinator), f"reconnect_{iface_name}")
+        self._attr_unique_id = uid
+        self._iface_name = iface_name
+        self._attr_translation_key = "reconnect_wan"
+        self._attr_translation_placeholders = {"wan": iface_name.upper()}
+        self._attr_icon = "mdi:wan"
+        self._attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def unique_id(self) -> str | None:
+        return self._attr_unique_id
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        iface = (self.coordinator.data or {}).get("interfaces", {}).get(self._iface_name, {})
+        return {"interface": self._iface_name, "ip": iface.get("ip"), "connected": iface.get("connected")}
+
+    async def async_press(self) -> None:
+        if not self.coordinator.legacy:
+            raise ServiceValidationError("重拨需要管理账号密码（密码档），当前是令牌只读模式")
+        # wan2 → 2；vwan3、lte1 这类带数字的接口名也按尾号取
+        digits = "".join(ch for ch in self._iface_name if ch.isdigit())
+        interface_id = int(digits) if digits else 1
+        await self.coordinator.legacy.reconnect_wan(interface_id)
+        LOGGER.info("已向 %s 发起 PPPoE 重拨", self._iface_name.upper())

@@ -113,6 +113,9 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "wireless": None,
         }
         self._seen_message_sigs: set[str] = set()
+        # 上一次抓到的「已配置 WAN 口」集合，用来检测路由器上加了/删了 WAN
+        self._configured_wans: set[str] | None = None
+        self._reloading = False
 
     # ------------------------------------------------------------------ 抓取
     async def _async_update_data(self) -> dict[str, Any]:
@@ -199,6 +202,7 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "online": sum(1 for v in wan_lines.values() if v.get("connected")),
             "total": len(wan_lines),
         }
+        data["configured_wans"] = self._configured_wans_now(iface_res)
 
         online_map = self._parse_clients(clients_res)
         data["clients_online"] = online_map
@@ -207,7 +211,41 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.legacy is not None and self.legacy.available:
             data["legacy"] = await self._fetch_legacy()
 
+        self._check_wan_set_changed(data)
+
         return data
+
+    def _check_wan_set_changed(self, data: dict[str, Any]) -> None:
+        """路由器上新加/删掉 WAN 口时自动重载条目，让实体跟着出现或消失。
+
+        判断依据是 iface_check（配置探测），不是在线状态：
+        wan2 哪怕临时断线，配置还在就不会触发重载。
+        """
+        current = set(data.get("configured_wans") or ())
+        if self._configured_wans is None or self._reloading:
+            self._configured_wans = current
+            return
+        if current == self._configured_wans:
+            return
+        LOGGER.info(
+            "iKuai WAN 口配置变化: %s → %s，自动重载集成",
+            sorted(self._configured_wans),
+            sorted(current),
+        )
+        self._configured_wans = current
+        self._reloading = True
+        self.entry.async_create_task(
+            self.hass, self._reload_entry(), "ikuai_wan_set_reload"
+        )
+
+    async def _reload_entry(self) -> None:
+        try:
+            await asyncio.sleep(2)  # 等本轮刷新收尾，避免在更新任务里重载自己
+            await self.hass.config_entries.async_reload(self.entry.entry_id)
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("iKuai WAN 口变化自动重载失败")
+        finally:
+            self._reloading = False
 
     # ------------------------------------------------------------- 各段解析
     def _parse_system(
@@ -383,7 +421,61 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "v6_total_down": _to_int((v6 or {}).get("total_download")),
                 "v6_conn": _to_int((v6 or {}).get("conn")),
             }
+
+        # 实时流里没出现、但配置探测里有的 WAN 口（比如刚断线）：补一条空记录，
+        # 保证实体不因断线闪没
+        for name, check in checks.items():
+            name = str(name or "")
+            if not name.startswith("wan") or name in parsed:
+                continue
+            children = children.get(name, [])
+            connected = str((check or {}).get("result", "")).lower() in ("success", "ok", "1") or any(
+                str(c.get("result", "")).lower() in ("success", "ok", "1") for c in children
+            )
+            parsed[name] = {
+                "name": name,
+                "comment": (check or {}).get("comment") or "",
+                "ip": None,
+                "upload": 0,
+                "download": 0,
+                "total_up": 0,
+                "total_down": 0,
+                "connect_num": 0,
+                "updropped": 0,
+                "downdropped": 0,
+                "connected": connected,
+                "is_wan": True,
+                "protocol": (check or {}).get("internet"),
+                "gateway": (check or {}).get("gateway"),
+                "connect_since": (check or {}).get("updatetime"),
+                "auto_switch": (check or {}).get("auto_switch"),
+                "errmsg": (check or {}).get("errmsg"),
+                "parent": (check or {}).get("parent_interface"),
+                "has_v6": False,
+                "v6_upload": 0,
+                "v6_download": 0,
+                "v6_total_up": 0,
+                "v6_total_down": 0,
+                "v6_conn": 0,
+            }
         return parsed
+
+    def _configured_wans_now(self, iface_res: dict[str, Any]) -> list[str]:
+        """从配置探测结果里取「路由器上实际配置了哪些 WAN 口」。
+
+        iface_check 有条目，或它是某条配置的父接口，就算配置存在。
+        """
+        names: set[str] = set()
+        for item in _as_list(iface_res.get("iface_check")):
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("interface") or "")
+            if name.startswith("wan"):
+                names.add(name)
+            parent = str(item.get("parent_interface") or "")
+            if parent.startswith("wan"):
+                names.add(parent)
+        return sorted(names)
 
     def _parse_clients(self, clients_res: dict[str, Any]) -> dict[str, Any]:
         online: dict[str, Any] = {}

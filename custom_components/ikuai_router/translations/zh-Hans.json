@@ -197,7 +197,7 @@
         "name": "重启路由器"
       },
       "reconnect_wan": {
-        "name": "重拨 WAN1"
+        "name": "重拨 {wan}"
       },
       "check_upgrade": {
         "name": "检测固件更新"
