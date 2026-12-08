@@ -16,9 +16,9 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .api import IkuaiPermissionError
-from .const import CONF_TRACKERS, LOGGER, MODE_BLACKLIST
+from .const import LOGGER, MODE_BLACKLIST
 from .coordinator import IkuaiCoordinator, normalize_mac
-from .entity import IkuaiEntity, main_device, maintenance_device, network_device
+from .entity import IkuaiEntity, maintenance_device, security_device
 from .services import BLOCK_COMMENT, BLOCK_TAG_PREFIX
 from .text import _parse_macs
 
@@ -79,41 +79,13 @@ async def async_setup_entry(
     entities.extend([IkuaiMacActionButton(coordinator, True), IkuaiMacActionButton(coordinator, False)])
     async_add_entities(entities)
 
-    # 每个追踪设备一个「网络唤醒」按钮，跟随追踪列表增删
-    added: set[str] = set()
-
-    @callback
-    def _sync_wake_buttons() -> None:
-        trackers = entry.options.get(CONF_TRACKERS) or entry.data.get(CONF_TRACKERS) or {}
-        trackers = trackers if isinstance(trackers, dict) else {}
-        valid = {f"{coordinator.gwid}_wake_{normalize_mac(mac)}" for mac in trackers}
-
-        new_entities = []
-        for mac_raw, conf in trackers.items():
-            mac = normalize_mac(mac_raw)
-            if not mac:
-                continue
-            uid = f"{coordinator.gwid}_wake_{mac}"
-            if uid in added:
-                continue
-            name = conf.get("name") if isinstance(conf, dict) else None
-            new_entities.append(IkuaiWakeButton(coordinator, mac, name, uid))
-            added.add(uid)
-        if new_entities:
-            async_add_entities(new_entities, True)
-
-        registry = er.async_get(hass)
-        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-            if entity.domain != "button":
-                continue
-            uid = entity.unique_id or ""
-            if not uid.startswith(f"{coordinator.gwid}_wake_") or uid in valid:
-                continue
+    # 清理旧版唤醒按钮：功能已移除，注册表残留一并删除
+    registry = er.async_get(hass)
+    for entity in list(er.async_entries_for_config_entry(registry, entry.entry_id)):
+        if entity.domain == "button" and (entity.unique_id or "").startswith(
+            f"{coordinator.gwid}_wake_"
+        ):
             registry.async_remove(entity.entity_id)
-            added.discard(uid)
-
-    _sync_wake_buttons()
-    entry.async_on_unload(coordinator.async_add_listener(_sync_wake_buttons))
 
     # 每个已配置的 WAN 口一个「重拨」按钮，跟随路由器配置增删
     added_wan: set[str] = set()
@@ -159,7 +131,7 @@ class IkuaiButton(IkuaiEntity, ButtonEntity):
     entity_description: IkuaiButtonDescription
 
     def __init__(self, coordinator: IkuaiCoordinator, desc: IkuaiButtonDescription) -> None:
-        device = main_device(coordinator) if desc.key == "reboot" else maintenance_device(coordinator)
+        device = maintenance_device(coordinator)
         super().__init__(coordinator, device, f"btn_{desc.key}")
         self.entity_description = desc
 
@@ -240,7 +212,7 @@ class IkuaiMacActionButton(IkuaiEntity, ButtonEntity):
     """拉黑 / 解封 MAC 输入框里的终端（黑名单模式，复用服务的规则格式）。"""
 
     def __init__(self, coordinator: IkuaiCoordinator, block: bool) -> None:
-        super().__init__(coordinator, network_device(coordinator), "mac_block" if block else "mac_unblock")
+        super().__init__(coordinator, security_device(coordinator), "mac_block" if block else "mac_unblock")
         self._block = block
         self._attr_translation_key = "mac_block" if block else "mac_unblock"
         self._attr_icon = "mdi:shield-off-outline" if block else "mdi:shield-check-outline"
@@ -297,35 +269,6 @@ class IkuaiMacActionButton(IkuaiEntity, ButtonEntity):
                     LOGGER.warning("%s 没有由本集成添加的封禁规则，跳过", mac)
             LOGGER.info("已解封: %s", ", ".join(macs))
         await self.coordinator.async_request_refresh()
-
-
-class IkuaiWakeButton(IkuaiEntity, ButtonEntity):
-    """对追踪设备发送 WOL 魔术包（HA 本机广播，不需要路由器接口）。"""
-
-    def __init__(
-        self, coordinator: IkuaiCoordinator, mac: str, name: str | None, uid: str
-    ) -> None:
-        super().__init__(coordinator, main_device(coordinator), f"wake_{mac}")
-        self._attr_unique_id = uid
-        self._mac = mac
-        self._name = name
-        self._attr_translation_key = "wake"
-        self._attr_icon = "mdi:power-sleep"
-        self._attr_entity_category = EntityCategory.CONFIG
-
-    @property
-    def unique_id(self) -> str | None:
-        return self._attr_unique_id
-
-    @property
-    def name(self) -> str | None:
-        client = (self.coordinator.data or {}).get("clients", {}).get(self._mac, {})
-        return self._name or client.get("name") or f"{self._mac}"
-
-    async def async_press(self) -> None:
-        await self.coordinator.send_wol(self._mac)
-        client = (self.coordinator.data or {}).get("clients", {}).get(self._mac, {})
-        LOGGER.info("已向 %s 发送网络唤醒魔术包", client.get("name", self._mac))
 
 
 class IkuaiWanReconnectButton(IkuaiEntity, ButtonEntity):

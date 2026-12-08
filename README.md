@@ -210,7 +210,6 @@ client.
 | `ikuai_router.add_mac_rule` / `delete_mac_rule` | Manage MAC access-control rules |
 | `ikuai_router.block_client` | Block a client, auto-unblock after `minutes` |
 | `ikuai_router.unblock_client` | Remove a rule created by this integration |
-| `ikuai_router.wake_device` | Wake-on-LAN (magic packet broadcast locally by HA, no router endpoint) |
 | `ikuai_router.call_api` | Call any OpenAPI path directly (exploration / future endpoints) |
 
 `block_client` only works in **blacklist** mode. In whitelist mode "blocking"
@@ -276,8 +275,6 @@ actions:
   redirects to re-detect the real scheme and port.
 - Optional legacy path: `/Action/call` with a `sess_key` session, for ARP validation,
   stream control and WAN reconnect that OpenAPI does not expose.
-- In testing, `network/wol`, `network/kick` and `network/ipv6` returned 404, so WOL
-  is implemented as a locally broadcast magic packet instead of a router endpoint.
 - Firmware version and device name come from `monitoring/system` → `sysinfo.verinfo`
   and refresh automatically, so they never stay on the version from first setup.
 

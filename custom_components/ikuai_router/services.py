@@ -22,7 +22,6 @@ SERVICES: tuple[str, ...] = (
     "delete_mac_rule",
     "block_client",
     "unblock_client",
-    "wake_device",
     "call_api",
 )
 
@@ -206,13 +205,6 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             raw=bool(call.data.get("return_raw", False)),
         )
 
-    async def wake_device(call: ServiceCall) -> None:
-        coordinator = _coordinator(hass, call.data.get("device_id"))
-        mac = normalize_mac(call.data["mac"])
-        client = coordinator.client_by_mac(mac)
-        await coordinator.send_wol(mac)
-        LOGGER.info("已向 %s 发送网络唤醒魔术包", client.get("name", mac))
-
     device_field = {vol.Optional("device_id"): cv.string}
 
     hass.services.async_register(
@@ -278,12 +270,6 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         DOMAIN,
         "unblock_client",
         unblock_client,
-        schema=vol.Schema({**device_field, vol.Required("mac"): cv.string}),
-    )
-    hass.services.async_register(
-        DOMAIN,
-        "wake_device",
-        wake_device,
         schema=vol.Schema({**device_field, vol.Required("mac"): cv.string}),
     )
     hass.services.async_register(

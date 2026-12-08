@@ -31,11 +31,10 @@ from .const import CONF_ENABLE_CLIENTS, CONF_TRACKERS, LOGGER
 from .coordinator import IkuaiCoordinator, normalize_mac
 from .entity import (
     IkuaiEntity,
-    disk_device,
     interfaces_device,
     main_device,
     maintenance_device,
-    network_device,
+    security_device,
 )
 
 
@@ -480,7 +479,7 @@ async def async_setup_entry(
 
     for disk_id, disk in data.get("disks", {}).items():
         for desc in DISK_SENSORS:
-            entities.append(IkuaiDiskSensor(coordinator, desc, disk_id, disk.get("model", disk_id)))
+            entities.append(IkuaiDiskSensor(coordinator, desc, disk_id))
 
     # 每终端速率（可选）
     if entry.options.get(CONF_ENABLE_CLIENTS):
@@ -558,7 +557,7 @@ class IkuaiNetworkSensor(IkuaiEntity, SensorEntity):
     entity_description: IkuaiSensorDescription
 
     def __init__(self, coordinator: IkuaiCoordinator, desc: IkuaiSensorDescription) -> None:
-        super().__init__(coordinator, network_device(coordinator), f"net_{desc.key}")
+        super().__init__(coordinator, security_device(coordinator), f"net_{desc.key}")
         self.entity_description = desc
 
     @property
@@ -660,10 +659,9 @@ class IkuaiDiskSensor(IkuaiEntity, SensorEntity):
         coordinator: IkuaiCoordinator,
         desc: IkuaiSensorDescription,
         disk_id: str,
-        model: str,
     ) -> None:
         super().__init__(
-            coordinator, disk_device(coordinator, disk_id, model), f"disk_{disk_id}_{desc.key}"
+            coordinator, maintenance_device(coordinator), f"disk_{disk_id}_{desc.key}"
         )
         self.entity_description = desc
         self._disk_id = disk_id

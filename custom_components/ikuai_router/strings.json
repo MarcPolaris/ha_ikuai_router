@@ -213,9 +213,6 @@
       },
       "mac_unblock": {
         "name": "Unblock MACs from input"
-      },
-      "wake": {
-        "name": "Wake {name}"
       }
     },
     "event": {

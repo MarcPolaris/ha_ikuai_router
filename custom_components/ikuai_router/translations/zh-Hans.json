@@ -213,9 +213,6 @@
       },
       "mac_unblock": {
         "name": "解封输入的 MAC"
-      },
-      "wake": {
-        "name": "唤醒 {name}"
       }
     },
     "event": {

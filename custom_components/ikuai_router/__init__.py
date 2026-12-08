@@ -6,6 +6,7 @@ from homeassistant.const import CONF_HOST, CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
@@ -110,6 +111,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
 
     await async_setup_services(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # 分组合并升级：删掉已无实体的旧「网络与终端」「存储」子设备空壳。
+    # 只按精确 identifier 匹配、且确认该设备下没有任何实体，避免误删。
+    entity_registry = er.async_get(hass)
+    used_device_ids = {
+        ent.device_id
+        for ent in er.async_entries_for_config_entry(entity_registry, entry.entry_id)
+        if ent.device_id
+    }
+    gwid = coordinator.gwid
+    for device in list(dr.async_entries_for_config_entry(device_registry, entry.entry_id)):
+        if device.id in used_device_ids:
+            continue
+        ids = device.identifiers
+        is_obsolete = (DOMAIN, f"{gwid}_network") in ids or any(
+            ident[0] == DOMAIN and ident[1].startswith(f"{gwid}_disk_") for ident in ids
+        )
+        if is_obsolete:
+            device_registry.async_remove_device(device.id)
+            LOGGER.info("已清理空设备: %s", device.name)
 
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
