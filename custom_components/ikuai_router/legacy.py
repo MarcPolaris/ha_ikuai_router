@@ -395,10 +395,10 @@ class IkuaiLegacyClient:
         await self.async_call("upgrade", "check_newest_ver", {})
 
     async def start_upgrade(self) -> None:
-        raise IkuaiLegacyError(
-            "密码模式暂不支持一键升级，请在路由器管理页执行；"
-            "检测更新按钮不受影响"
-        )
+        # 爱快 Web「版本升级 → 立即升级」实际调用：
+        # func_name=upgrade, action=update_auto, param={type:"system"}
+        # 之前误以为 update_auto 只是自动升级开关才禁用，前端代码已证实 type=system 就是在线升级。
+        await self.async_call("upgrade", "update_auto", {"type": "system"}, raise_on_error=True)
 
     async def get_disks(self) -> dict[str, Any]:
         return await self.async_call("disk_mgmt", "show", {})

@@ -24,7 +24,7 @@ from .const import (
     DEFAULT_MEM_THRESHOLD,
 )
 from .coordinator import IkuaiCoordinator, normalize_mac
-from .entity import IkuaiEntity, interfaces_device, main_device
+from .entity import IkuaiEntity, interfaces_device, maintenance_device, main_device
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -33,6 +33,7 @@ class IkuaiBinaryDescription(BinarySensorEntityDescription):
 
     is_on_fn: Callable[[dict[str, Any], ConfigEntry], bool] = lambda _d, _e: False
     attr_fn: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    in_maintenance: bool = False
 
 
 def _threshold(entry: ConfigEntry, key: str, default: int) -> float:
@@ -77,6 +78,7 @@ ALERT_SENSORS: Final = (
         icon="mdi:package-up",
         device_class=BinarySensorDeviceClass.UPDATE,
         entity_category=EntityCategory.DIAGNOSTIC,
+        in_maintenance=True,
         is_on_fn=lambda d, e: bool(d["maintenance"].get("new_version_available")),
         attr_fn=lambda d: dict(d["maintenance"]["detail"]),
     ),
@@ -111,7 +113,8 @@ class IkuaiAlertSensor(IkuaiEntity, BinarySensorEntity):
     entity_description: IkuaiBinaryDescription
 
     def __init__(self, coordinator: IkuaiCoordinator, desc: IkuaiBinaryDescription) -> None:
-        super().__init__(coordinator, main_device(coordinator), f"alert_{desc.key}")
+        device = maintenance_device(coordinator) if desc.in_maintenance else main_device(coordinator)
+        super().__init__(coordinator, device, f"alert_{desc.key}")
         self.entity_description = desc
 
     @property

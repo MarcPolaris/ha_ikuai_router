@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .api import IkuaiPermissionError
 from .const import LOGGER, MODE_BLACKLIST
 from .coordinator import IkuaiCoordinator, normalize_mac
-from .entity import IkuaiEntity, maintenance_device, security_device
+from .entity import IkuaiEntity, interfaces_device, maintenance_device, security_device
 from .services import BLOCK_COMMENT, BLOCK_TAG_PREFIX, block_tagname
 from .text import _parse_macs
 
@@ -275,7 +275,7 @@ class IkuaiWanReconnectButton(IkuaiEntity, ButtonEntity):
     """对指定 WAN 口发起 PPPoE 重拨（跟随路由器 WAN 配置动态增删）。"""
 
     def __init__(self, coordinator: IkuaiCoordinator, iface_name: str, uid: str) -> None:
-        super().__init__(coordinator, maintenance_device(coordinator), f"reconnect_{iface_name}")
+        super().__init__(coordinator, interfaces_device(coordinator), f"reconnect_{iface_name}")
         self._attr_unique_id = uid
         self._iface_name = iface_name
         self._attr_translation_key = "reconnect_wan"
