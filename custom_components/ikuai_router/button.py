@@ -199,7 +199,8 @@ class IkuaiButton(IkuaiEntity, ButtonEntity):
                 "cycle_time": now.strftime("%Y-%m-%d"),
                 "time": now.strftime("%H:%M"),
                 "tagname": "HA_Reboot",
-                "comment": "由 Home Assistant 触发的重启",
+                # comment 不能带中文/空格，爱快 reboots 接口会报 Invalid characters
+                "comment": "",
             }
         )
 
