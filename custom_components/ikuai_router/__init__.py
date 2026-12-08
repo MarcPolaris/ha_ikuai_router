@@ -88,8 +88,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: IkuaiConfigEntry) -> boo
     entry.runtime_data = coordinator
 
     # 先落地主设备：子设备需要用 via_device_id 关联（via_device 已弃用）
-    # 设备名固定为 iKuai，不带固件版本——版本号会让实体 ID 变成 ikuai_4_0_315_xxx
-    device_name = "iKuai"
+    # 设备名对齐爱快 Web 一级菜单「系统概览」，不带固件版本——
+    # 版本号会让实体 ID 变成 xxxxx_4_0_315_xxx
+    device_name = "系统概览"
     device_registry = dr.async_get(hass)
     hub_device = device_registry.async_get_or_create(
         config_entry_id=entry.entry_id,

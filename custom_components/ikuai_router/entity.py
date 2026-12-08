@@ -60,7 +60,7 @@ def security_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
 def maintenance_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
     return DeviceInfo(
         identifiers={(DOMAIN, f"{coordinator.gwid}_maintenance")},
-        name="系统维护",
+        name="系统管理",
         manufacturer="iKuai",
         model="Maintenance",
         via_device_id=coordinator.hub_device_id,
@@ -68,10 +68,10 @@ def maintenance_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
 
 
 def clients_device(coordinator: IkuaiCoordinator) -> DeviceInfo:
-    # 只挂终端追踪器，对齐中兴集成的「接入设备」子设备
+    # 终端监控：在线终端追踪器 + 今日总流量，数据源都是 monitor_lanip
     return DeviceInfo(
         identifiers={(DOMAIN, f"{coordinator.gwid}_clients")},
-        name="接入设备",
+        name="终端监控",
         manufacturer="iKuai",
         model="LAN / Wi-Fi clients",
         via_device_id=coordinator.hub_device_id,

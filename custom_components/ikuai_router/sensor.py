@@ -31,6 +31,7 @@ from .const import CONF_ENABLE_CLIENTS, CONF_TRACKERS, LOGGER
 from .coordinator import IkuaiCoordinator, normalize_mac
 from .entity import (
     IkuaiEntity,
+    clients_device,
     interfaces_device,
     main_device,
     maintenance_device,
@@ -552,12 +553,20 @@ class IkuaiSystemSensor(IkuaiEntity, SensorEntity):
 
 
 class IkuaiNetworkSensor(IkuaiEntity, SensorEntity):
-    """策略中心子设备传感器。"""
+    """按数据源归组的网络类传感器。"""
 
     entity_description: IkuaiSensorDescription
 
     def __init__(self, coordinator: IkuaiCoordinator, desc: IkuaiSensorDescription) -> None:
-        super().__init__(coordinator, security_device(coordinator), f"net_{desc.key}")
+        # 按 Web 归属分组：静态绑定数量=DHCP 静态分配(网络配置)，
+        # 今日总流量=终端监控；其余留在策略中心。
+        if desc.key == "dhcp_static":
+            device = interfaces_device(coordinator)
+        elif desc.key == "traffic_today":
+            device = clients_device(coordinator)
+        else:
+            device = security_device(coordinator)
+        super().__init__(coordinator, device, f"net_{desc.key}")
         self.entity_description = desc
 
     @property
