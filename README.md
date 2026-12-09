@@ -1,11 +1,11 @@
 <div align="center">
 
-# iKuai Router (OpenAPI)
+# iKuai Router
 
 **A first-class Home Assistant integration for iKuai routers**<br>
-**爱快路由器（OpenAPI 版）· Home Assistant 深度集成**
+**爱快路由器 · Home Assistant 深度集成**
 
-*Local-first · Token-based · No router password stored · No cloud required*
+*Local-first · Admin-password auth · Full read/write · No cloud required*
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
@@ -21,14 +21,15 @@
 
 ---
 
-A Home Assistant custom integration for **iKuai (爱快) routers**, built on the
-iKuai **OpenAPI v4**. Token authentication means **no router password is ever
-stored** in Home Assistant.
+A Home Assistant custom integration for **iKuai (爱快) routers**. By default it
+signs in with the router admin password over the legacy `/Action/call` API,
+giving the same full read/write control as the router web UI; alternatively an
+OpenAPI token can be used for read-only access (compatible with older configs).
 
 The design borrows from [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/ha_ikuai_connect)
 (token authentication) and [dscao/ikuai](https://github.com/dscao/ikuai) (legacy
-`/Action/call` control), which is kept as an optional add-on for the few features
-OpenAPI does not expose.
+`/Action/call` control), whose login and control flow forms the default primary
+channel of this integration.
 
 ### Contents
 
@@ -38,7 +39,7 @@ OpenAPI does not expose.
 | [Highlights](#highlights) | What this integration does well |
 | [Requirements](#requirements) | HA / firmware versions and tested environment |
 | [Installation](#installation) | One-click HACS setup or manual install |
-| [Getting an API token](#getting-an-api-token) | Creating a token on the router |
+| [Authentication](#authentication) | Admin password (recommended) or OpenAPI token |
 | [Configuration](#configuration) | Connection fields and every option |
 | [Entities](#entities) | Full entity inventory, grouped by device |
 | [Services](#services) | Nine services with ready-to-use examples |
@@ -50,10 +51,10 @@ OpenAPI does not expose.
 
 ```mermaid
 flowchart LR
-    R["iKuai router<br/>OpenAPI v4 · HTTPS"] -->|"Bearer token"| A["api.py"]
-    L["iKuai router<br/>Legacy /Action/call<br/>optional"] -.->|"user + password"| G["legacy.py"]
-    A --> C["DataUpdateCoordinator"]
-    G -.-> C
+    R["iKuai router<br/>Legacy /Action/call"] -->|"admin user + password"| G["legacy.py"]
+    L["iKuai router<br/>OpenAPI v4 · read-only<br/>optional"] -.->|"Bearer token"| A["api.py"]
+    G --> C["DataUpdateCoordinator"]
+    A -.-> C
     C --> S["Sensors · Binary sensors"]
     C --> W["Switches · Selects · Buttons"]
     C --> T["Device trackers"]
@@ -69,23 +70,24 @@ flowchart LR
 ```
 
 > All traffic stays on the local network. The integration talks to the router's own
-> OpenAPI with a token — no cloud relay, and no admin password stored in Home Assistant.
+> login API or OpenAPI — no cloud relay. The admin password and token are stored
+> encrypted by Home Assistant.
 
 ### Highlights
 
 | | |
 | :--: | :--: |
-| **🔐 Token only, no password** | OpenAPI v4 token auth; HTTPS first with automatic 302 re-detection of the real scheme and port. Self-signed certificates need no extra setup. |
+| **🔑 Admin-password auth** | Recommended: sign in with the router admin account over the legacy API for the same full read/write control as the web UI; HTTPS first with automatic 302 re-detection of the real scheme and port. Self-signed certificates need no extra setup. |
 | **📊 One-card overview** | A single aggregate sensor carries firmware, CPU / memory, connections, WAN IPs, online clients, DHCP bindings, today's traffic and the latest backup. |
 | **📶 Every WAN, watched** | Per-interface rate / traffic / connections, plus a dedicated connectivity sensor and uptime for each WAN. Backup WAN entities are disabled by default to keep the list clean. |
-| **🛡 Client management, no developer tools** | MAC input plus Block / Unblock buttons — paste and press. Every tracked client gets a Wake button (magic packet sent locally by HA, no router endpoint involved). |
-| **🧩 Optional legacy fallback** | Pure OpenAPI by default; enable the legacy API only when you need ARP validation, stream control or WAN reconnect. |
+| **🛡 Client management, no developer tools** | MAC input plus Block / Delete buttons — paste and press. |
+| **🪶 Token-only mode works too** | With just an OpenAPI token the integration runs read-only, compatible with older configs; add the admin account any time to unlock MAC control, stream control, WAN reconnect and more. |
 
 ### Requirements
 
 - Home Assistant **2024.11** or newer (tested on **2026.11.0**)
 - iKuai firmware **4.0+** — OpenAPI v4 does not exist on 3.x and earlier
-- An API token created on the router
+- The router admin username and password (recommended); an OpenAPI token works for read-only access
 
 Verified against: `4.0.315-alpha x64`, dual-WAN PPPoE, 49 wired clients, no
 wireless radio; re-verified on `4.0.318-alpha`.
@@ -106,7 +108,15 @@ wireless radio; re-verified on `4.0.318-alpha`.
 Copy the `custom_components/ikuai_router` folder into your Home Assistant
 `config/custom_components/` directory and restart.
 
-### Getting an API token
+### Authentication
+
+**Recommended: admin username and password** — the same credentials as the
+router web UI, over the legacy API, with full read/write access (MAC access
+control, stream control, WAN reconnect, firmware upgrade, reboot, ...).
+
+**Optional: OpenAPI token** — read-only access, for setups that only want to
+observe data without handing the admin password to Home Assistant. To create
+one:
 
 Router web UI → **System Settings → Account Settings / iKuai Cloud** → create an
 API token. The token is a Base64-looking string; copy it immediately, it is only
@@ -123,7 +133,8 @@ shown once.
 | <div align="center">Field</div> | <div align="center">Description</div> |
 | :-- | :-- |
 | Host | Router address, e.g. `192.168.2.1` (no scheme) |
-| API token | The token created above |
+| Admin username / password | Recommended; same as the router web UI |
+| API token | Optional; read-only access |
 | Verify SSL certificate | Leave **off** for self-signed certificates |
 
 Then open **Configure** to adjust options:
@@ -136,11 +147,10 @@ Then open **Configure** to adjust options:
 | Create rate/online entities for tracked clients | off | +3 entities per tracked client |
 | Offline grace | 2 min | Keeps `home` briefly so automations don't flap |
 | CPU / memory / disk thresholds | 85 / 90 / 90 % | Drives the corresponding binary sensors |
-| Enable legacy API | off | Needs username + password; unlocks ARP validation, stream control, WAN reconnect |
+| Enable legacy API | off | Upgrade a token-only setup to full read/write by adding the admin username and password |
 
-Both the hub device name and the config entry title follow the current firmware
-version automatically (e.g. `iKuai (4.0.318)`), so they never stay stuck on the
-version at first setup.
+All entities are grouped by device; group names align with the iKuai web UI
+top-level menus (系统概览 / 网络接口 / 策略中心 / 系统管理 / 终端监控).
 
 ### Entities
 
@@ -148,16 +158,12 @@ Entities are grouped under one hub device plus a few sub-devices, linked with
 `via_device`. Counts below are from the reference setup (2 WAN, 1 LAN, 1 disk,
 no wireless).
 
-#### Hub device — router
+#### System overview (hub device — router)
 
 CPU usage, memory usage, uptime, online clients, connection count, upload and
 download speed, total upload / download, WAN IP.
 
-Binary sensors: high CPU load, high memory usage, low log storage, firmware
-update available.
-
-Buttons: reboot router, check for updates, back up configuration, start firmware
-upgrade (*WAN reconnect* appears only when the legacy API is enabled).
+Binary sensors: high CPU load, high memory usage, low log storage.
 
 Events: client presence (online / offline), system log, DDNS log, wireless log,
 message center.
@@ -167,38 +173,40 @@ message center.
 For every interface: up/down rate, total up/down, connection count and IPv4
 address. Each WAN also gets a **connectivity** binary sensor and an **uptime**
 sensor, so a dropped line shows up immediately.
+Also includes the **DHCP static binding count** (web: Network Settings → DHCP
+service → static assignments) and one **WAN reconnect** button per WAN.
 
 > Entities for backup WANs are **disabled by default** — only the link-status
 > sensor is exposed to keep the entity list readable.
 
-#### Network & clients
+#### Policy Center
 
-DHCP static binding count, today's total traffic (Top 10 ranking in the
-attributes).
+Aligned with the iKuai web "Policy Center": global MAC access-control mode
+(blacklist/whitelist select) and one switch per MAC rule. Switches are added and
+removed automatically when you edit rules on the router.
+"Block unbound MACs" and "smart stream control" map to the settings in the web
+"Policy Center → ARP protection → ARP binding" page.
 
-#### Security center
+Also includes "Block MACs from input" / "Delete MACs from input" buttons paired
+with the MAC input entity: type a MAC, press Block; to unblock, just switch the
+corresponding rule off — the delete button only removes rules for the typed MACs.
 
-Global MAC access-control mode (blacklist/whitelist select) and one switch per
-MAC rule. Switches are added and removed automatically when you edit rules on the
-router. Also includes **Block / Unblock input MACs** buttons paired with the MAC
-input entity.
+#### System management
 
-#### Maintenance
+Firmware version, firmware update status, firmware update available, latest
+backup, disks (only when present).
 
-Firmware version, firmware status, latest backup.
+Buttons: check for firmware updates, start firmware upgrade (same call as the
+web "Upgrade now" button — it really flashes the firmware and reboots the router,
+interrupting the network for a few minutes; pick your moment), back up
+configuration, reboot router.
 
-#### Storage (only when a disk is present)
+#### Client monitor (only when clients are tracked)
 
-Disk capacity, used space, usage percentage, with per-partition detail in the
-attributes.
-
-#### Tracked clients
-
+Today's total traffic (Top 10 ranking in the attributes).
 Each tracked client becomes a `device_tracker` using the router as source. State
 is `home` / `not_home`, attributes include IP, MAC, vendor and, for wireless
 clients, SSID and signal. Use **entity settings → advanced** to attach a zone.
-Each client also gets a **Wake** button, added and removed automatically with the
-client.
 
 ### Services
 
@@ -271,10 +279,10 @@ actions:
 <details>
 <summary><b>Protocol and endpoint notes</b></summary>
 
-- Main path: `/api/v4.0/...` with Bearer token; HTTPS is tried first, following 302
-  redirects to re-detect the real scheme and port.
-- Optional legacy path: `/Action/call` with a `sess_key` session, for ARP validation,
-  stream control and WAN reconnect that OpenAPI does not expose.
+- Primary path: `/Action/call` — admin username/password login with a `sess_key`
+  session, providing the same full read/write control as the web UI.
+- Optional read-only path: `/api/v4.0/...` with Bearer token; HTTPS is tried first,
+  following 302 redirects to re-detect the real scheme and port.
 - Firmware version and device name come from `monitoring/system` → `sysinfo.verinfo`
   and refresh automatically, so they never stay on the version from first setup.
 
@@ -282,8 +290,9 @@ actions:
 
 ### Known limitations
 
-- **Reboot** is implemented through a one-shot reboot schedule, because OpenAPI
-  has no direct reboot endpoint; the router reboots about a minute later.
+- **Reboot** is implemented through a one-shot reboot schedule; the router reboots
+  about a minute later. Control buttons like reboot and firmware upgrade require
+  password mode and are unavailable in token-only mode.
 - Firmware upgrade and backup are long-running: the buttons only trigger them,
   watch the firmware status sensor for the result.
 - The legacy API (ARP / stream control / WAN reconnect) uses the web UI session,
