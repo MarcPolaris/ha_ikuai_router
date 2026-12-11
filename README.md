@@ -9,10 +9,10 @@
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
-[![Version](https://img.shields.io/github/v/release/MarcPolaris/ha_ikuai_router)](https://github.com/MarcPolaris/ha_ikuai_router/releases)
+[![Version](https://img.shields.io/github/v/release/MarcPolaris/ikuai-router)](https://github.com/MarcPolaris/ikuai-router/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ha_ikuai_router&category=integration)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ikuai-router&category=integration)
 
 
 
@@ -96,10 +96,10 @@ wireless radio; re-verified on `4.0.318-alpha`.
 
 **HACS (recommended)**
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ha_ikuai_router&category=integration)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=ikuai-router&category=integration)
 
 1. HACS → Integrations → ⋮ (top right) → **Custom repositories** → add
-   `https://github.com/MarcPolaris/ha_ikuai_router`, category **Integration**.
+   `https://github.com/MarcPolaris/ikuai-router`, category **Integration**.
 2. Search for **iKuai Router** and install it.
 3. Restart Home Assistant.
 

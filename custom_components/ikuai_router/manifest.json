@@ -9,10 +9,10 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/MarcPolaris/ha_ikuai_router",
+  "documentation": "https://github.com/MarcPolaris/ikuai-router",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/MarcPolaris/ha_ikuai_router/issues",
+  "issue_tracker": "https://github.com/MarcPolaris/ikuai-router/issues",
   "requirements": [],
   "version": "1.3.0"
 }
