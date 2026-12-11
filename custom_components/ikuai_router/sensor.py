@@ -18,7 +18,6 @@ from homeassistant.const import (
     PERCENTAGE,
     UnitOfDataRate,
     UnitOfInformation,
-    UnitOfTime,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, callback
@@ -52,6 +51,24 @@ def _short_version(value: Any) -> Any:
         return None
     match = re.search(r"\d+(?:\.\d+){1,3}", str(value))
     return match.group(0) if match else str(value)
+
+
+def _format_duration(seconds: Any) -> str | None:
+    """秒数格式化：≥1 天显示「X天 X小时」，不足 1 天显示「X小时」，不足 1 小时显示「X分钟」。"""
+    try:
+        total = int(float(seconds))
+    except (TypeError, ValueError):
+        return None
+    if total < 0:
+        return None
+    days, rem = divmod(total, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    if days:
+        return f"{days}天 {hours}小时"
+    if hours:
+        return f"{hours}小时"
+    return f"{minutes}分钟"
 
 
 def _overview_attrs(d: dict[str, Any]) -> dict[str, Any]:
@@ -107,11 +124,8 @@ SYSTEM_SENSORS: Final = (
         key="uptime",
         translation_key="uptime",
         icon="mdi:clock-outline",
-        device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        suggested_unit_of_measurement=UnitOfTime.DAYS,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda d: d["system"]["uptime"],
+        value_fn=lambda d: _format_duration(d["system"]["uptime"]),
     ),
     IkuaiSensorDescription(
         key="temperature",
@@ -337,9 +351,6 @@ WAN_EXTRA_SENSORS: Final = (
         key="wan_uptime",
         translation_key="iface_wan_uptime",
         icon="mdi:timer-outline",
-        device_class=SensorDeviceClass.DURATION,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        suggested_unit_of_measurement=UnitOfTime.DAYS,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 )
@@ -625,7 +636,7 @@ class IkuaiInterfaceSensor(IkuaiEntity, SensorEntity):
         if self.entity_description.key == "conn":
             return self._iface.get("connect_num")
         if self.entity_description.key == "wan_uptime":
-            return self._wan_uptime_seconds()
+            return _format_duration(self._wan_uptime_seconds())
         return self._iface.get(self.entity_description.key)
 
     def _wan_uptime_seconds(self) -> float | None:
