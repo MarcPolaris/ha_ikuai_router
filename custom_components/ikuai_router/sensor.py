@@ -110,7 +110,6 @@ SYSTEM_SENSORS: Final = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
         suggested_unit_of_measurement=UnitOfTime.DAYS,
-        suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda d: d["system"]["uptime"],
     ),
@@ -341,7 +340,6 @@ WAN_EXTRA_SENSORS: Final = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
         suggested_unit_of_measurement=UnitOfTime.DAYS,
-        suggested_display_precision=1,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
 )
