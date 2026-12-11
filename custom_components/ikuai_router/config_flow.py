@@ -211,8 +211,7 @@ class IkuaiOptionsFlow(OptionsFlow):
         directory: dict[str, str] = {}
         if coordinator is not None:
             directory = await coordinator.api.get_terminal_directory()
-            for mac, client in (coordinator.data or {}).get("clients", {}).items():
-                name = (client or {}).get("name")
+            for mac, name in coordinator.known_client_names.items():
                 if name:
                     directory.setdefault(mac, name)
         by_name = {name: mac for mac, name in directory.items()}

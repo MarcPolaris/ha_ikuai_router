@@ -86,7 +86,8 @@ class IkuaiTracker(IkuaiEntity, ScannerEntity):
 
     @property
     def is_connected(self) -> bool:
-        return bool(self._client)
+        # 在线判断看实时表；clients 里掉线后仍有「记忆」记录，不能作为依据
+        return self._mac in (self.coordinator.data or {}).get("clients_online", {})
 
     @property
     def mac_address(self) -> str | None:

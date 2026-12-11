@@ -8,6 +8,7 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import IkuaiApi, IkuaiAuthError, IkuaiError
@@ -105,6 +106,12 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.wifi_supported: bool = False
         self.mac_input: str | None = None  # MAC 输入框（text 实体）当前值
         self._last_seen: dict[str, float] = {}
+        # 终端「记忆」：被追踪终端最后一次在线时的名称/IP 等，掉线后仍保持显示，
+        # 并持久化到磁盘，HA 重启后不丢（对齐中兴集成的行为）
+        self._client_memory: dict[str, dict[str, Any]] = {}
+        self._memory_store: Store | None = None
+        self._memory_loaded = False
+        self._memory_dirty = False
         self._cursors: dict[str, int | None] = {
             "presence": None,
             "system": None,
@@ -118,6 +125,9 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ------------------------------------------------------------------ 抓取
     async def _async_update_data(self) -> dict[str, Any]:
+        if not self._memory_loaded:
+            self._memory_loaded = True
+            self._client_memory = await self._async_load_memory()
         try:
             results = await asyncio.gather(
                 self.api.get_system(),
@@ -206,6 +216,7 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         online_map = self._parse_clients(clients_res)
         data["clients_online"] = online_map
         data["clients"] = self._apply_tracker_grace(online_map)
+        await self._async_save_memory()
 
         if self.legacy is not None and self.legacy.available:
             data["legacy"] = await self._fetch_legacy()
@@ -529,8 +540,17 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if mac in online_map:
                 self._last_seen[mac] = now
                 client = dict(online_map[mac])
+                # 只记稳定字段，避免速率/在线时长每轮变化导致频繁写盘
+                mem_entry = {
+                    k: online_map[mac].get(k)
+                    for k in ("name", "ip", "vendor", "client_type", "interface")
+                }
                 if isinstance(conf, dict) and conf.get("name"):
                     client["name"] = conf["name"]
+                    mem_entry["name"] = conf["name"]
+                if self._client_memory.get(mac) != mem_entry:
+                    self._client_memory[mac] = mem_entry
+                    self._memory_dirty = True
                 result[mac] = client
                 continue
 
@@ -543,7 +563,55 @@ class IkuaiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     cached["download"] = 0
                     cached["offline_buffering"] = True
                     result[mac] = cached
+                continue
+
+            # 宽限期已过：用「记忆」补一条离线记录，名称/IP 不丢，
+            # 实体在线状态由 clients_online 判断，不受此影响。
+            mem = self._client_memory.get(mac)
+            if mem:
+                stub = dict(mem)
+                for k in ("upload", "download", "total_up", "total_down"):
+                    stub[k] = 0
+                stub["offline_buffering"] = True
+                result[mac] = stub
         return result
+
+    async def _async_load_memory(self) -> dict[str, dict[str, Any]]:
+        self._memory_store = Store(
+            self.hass, 1, f"{DOMAIN}_client_memory_{self.entry.entry_id}"
+        )
+        try:
+            saved = await self._memory_store.async_load()
+        except Exception as err:  # 读取失败不阻塞更新，等同冷启动
+            LOGGER.debug("读取终端记忆失败: %s", err)
+            return {}
+        return saved if isinstance(saved, dict) else {}
+
+    async def _async_save_memory(self) -> None:
+        if not self._memory_dirty:
+            return
+        self._memory_dirty = False
+        slim = {
+            mac: {k: c.get(k) for k in ("name", "ip", "vendor", "client_type", "interface")}
+            for mac, c in self._client_memory.items()
+        }
+        try:
+            await self._memory_store.async_save(slim)
+        except Exception as err:
+            LOGGER.debug("保存终端记忆失败: %s", err)
+
+    @property
+    def known_client_names(self) -> dict[str, str]:
+        """在线 + 记忆里的终端名称（MAC -> 名称），供配置流程做名称解析。"""
+        names: dict[str, str] = {}
+        online = (self.data or {}).get("clients_online", {}) if isinstance(self.data, dict) else {}
+        for mac, c in online.items():
+            if isinstance(c, dict) and c.get("name"):
+                names[mac] = c["name"]
+        for mac, c in self._client_memory.items():
+            if c.get("name"):
+                names.setdefault(mac, c["name"])
+        return names
 
     def _parse_traffic(self, traffic_res: dict[str, Any]) -> dict[str, Any]:
         items = []

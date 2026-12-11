@@ -178,7 +178,8 @@ class IkuaiClientOnlineSensor(IkuaiEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        return self._mac in (self.coordinator.data or {}).get("clients", {})
+        # 在线判断看实时表；clients 里掉线后仍有「记忆」记录，不能作为依据
+        return self._mac in (self.coordinator.data or {}).get("clients_online", {})
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
