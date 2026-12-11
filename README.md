@@ -1,11 +1,11 @@
 <div align="center">
 
-# iKuai Router
+# 爱快路由器
 
-**A first-class Home Assistant integration for iKuai routers**<br>
-**爱快路由器 · Home Assistant 深度集成**
+**面向 Home Assistant 的爱快路由器深度集成**<br>
+**iKuai Router — A first-class Home Assistant integration for iKuai routers**
 
-*Local-first · Admin-password auth · Full read/write · No cloud required*
+*本地优先 · 密码直连 · 完整读写 · 无需云服务*
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
@@ -16,49 +16,47 @@
 
 
 
-**English** | [简体中文](README.zh-Hans.md)
+**简体中文** | [English](README.en.md)
 </div>
 
 ---
 
-A Home Assistant custom integration for **iKuai (爱快) routers**. By default it
-signs in with the router admin password over the legacy `/Action/call` API,
-giving the same full read/write control as the router web UI; alternatively an
-OpenAPI token can be used for read-only access (compatible with older configs).
+面向 **iKuai 爱快路由器** 的 Home Assistant 自定义集成。默认直连路由器管理密码，
+走经典 `/Action/call` 接口，获得与 Web 管理页一致的完整读写能力；也可只填 OpenAPI
+令牌，以只读方式接入（兼容旧配置）。
 
-The design borrows from [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/ha_ikuai_connect)
-(token authentication) and [dscao/ikuai](https://github.com/dscao/ikuai) (legacy
-`/Action/call` control), whose login and control flow forms the default primary
-channel of this integration.
+设计上参考了 [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/ha_ikuai_connect)
+（令牌方案）和 [dscao/ikuai](https://github.com/dscao/ikuai)（传统 `/Action/call`
+方案），后者的登录与控制流程构成本集成的默认主通道。
 
-### Contents
+### 目录
 
-| <div align="center">Section</div> | <div align="center">What's inside</div> |
+| <div align="center">章节</div> | <div align="center">内容</div> |
 | :-- | :-- |
-| [Architecture](#architecture) | Data flow from the router API to HA entities |
-| [Highlights](#highlights) | What this integration does well |
-| [Requirements](#requirements) | HA / firmware versions and tested environment |
-| [Installation](#installation) | One-click HACS setup or manual install |
-| [Authentication](#authentication) | Admin password (recommended) or OpenAPI token |
-| [Configuration](#configuration) | Connection fields and every option |
-| [Entities](#entities) | Full entity inventory, grouped by device |
-| [Services](#services) | Eight services with ready-to-use examples |
-| [Troubleshooting](#troubleshooting) | Common symptoms and fixes |
-| [Known limitations](#known-limitations) | What is intentionally left out, and why |
-| [Debug logging](#debug-logging) | Turning on debug logs |
+| [架构](#架构) | 从路由器接口到 HA 实体的数据流 |
+| [亮点](#亮点) | 这个集成能做什么 |
+| [支持范围](#支持范围) | HA 与固件版本要求，实测环境 |
+| [安装](#安装) | HACS 一键安装或手动安装 |
+| [认证方式](#认证方式) | 管理密码（推荐）或 OpenAPI 令牌 |
+| [配置](#配置) | 连接参数与全部选项 |
+| [实体](#实体) | 按设备分组的完整实体清单 |
+| [服务](#服务) | 8 个服务与开箱即用的示例 |
+| [排错](#排错) | 常见现象与处理办法 |
+| [已知限制](#已知限制) | 哪些功能有意不做及原因 |
+| [调试日志](#调试日志) | 打开 debug 日志 |
 
-### Architecture
+### 架构
 
 ```mermaid
 flowchart LR
-    R["iKuai router<br/>Legacy /Action/call"] -->|"admin user + password"| G["legacy.py"]
-    L["iKuai router<br/>OpenAPI v4 · read-only<br/>optional"] -.->|"Bearer token"| A["api.py"]
+    R["爱快路由器<br/>经典 /Action/call"] -->|"管理账号 + 密码"| G["legacy.py"]
+    L["爱快路由器<br/>OpenAPI v4 · 只读可选"] -.->|"Bearer 令牌"| A["api.py"]
     G --> C["DataUpdateCoordinator"]
     A -.-> C
-    C --> S["Sensors · Binary sensors"]
-    C --> W["Switches · Selects · Buttons"]
-    C --> T["Device trackers"]
-    C --> E["Events · Text · Services"]
+    C --> S["传感器 · 二元传感器"]
+    C --> W["开关 · 选择器 · 按钮"]
+    C --> T["设备追踪"]
+    C --> E["事件 · 文本 · 服务"]
     S --> HA["Home Assistant"]
     W --> HA
     T --> HA
@@ -69,163 +67,137 @@ flowchart LR
     style HA fill:#e8f4fd,stroke:#41BDF5
 ```
 
-> All traffic stays on the local network. The integration talks to the router's own
-> login API or OpenAPI — no cloud relay. The admin password and token are stored
-> encrypted by Home Assistant.
+> 所有通信仅发生在局域网内；集成访问的是路由器本地的登录接口或 OpenAPI，不经过云端。管理密码与令牌都由 Home Assistant 加密存储。
 
-### Highlights
+### 亮点
 
 | | |
 | :--: | :--: |
-| **🔑 Admin-password auth** | Recommended: sign in with the router admin account over the legacy API for the same full read/write control as the web UI; HTTPS first with automatic 302 re-detection of the real scheme and port. Self-signed certificates need no extra setup. |
-| **📊 One-card overview** | A single aggregate sensor carries firmware, CPU / memory, connections, WAN IPs, online clients, DHCP bindings, today's traffic and the latest backup. |
-| **📶 Every WAN, watched** | Per-interface rate / traffic / connections, plus a dedicated connectivity sensor and uptime for each WAN. Backup WAN entities are disabled by default to keep the list clean. |
-| **🛡 Client management, no developer tools** | MAC input plus Block / Delete buttons — paste and press. |
-| **🪶 Token-only mode works too** | With just an OpenAPI token the integration runs read-only, compatible with older configs; add the admin account any time to unlock MAC control, stream control, WAN reconnect and more. |
+| **🔑 管理密码直连** | 推荐直接填路由器管理员账号密码，走经典接口获得与 Web 管理页一致的完整读写；HTTPS 优先，自动跟随 302 重探测协议和端口，自签证书无需额外配置。 |
+| **📊 一卡看全貌** | 概况聚合传感器把固件、CPU / 内存、连接数、WAN IP、在线终端、DHCP 绑定、今日流量与最新备份收进一张卡。 |
+| **📶 每条 WAN 都盯着** | 逐接口速率 / 流量 / 连接数，每条 WAN 独立线路状态，掉线立刻可见；备用 WAN 实体默认禁用，实体列表不吵。 |
+| **🛡 终端管理不用开发者工具** | MAC 输入框 + 拉黑 / 解封按钮，粘贴即点。 |
+| **🪶 只填令牌也能用** | 只有 OpenAPI 令牌时以只读模式接入，兼容旧配置；需要 MAC 控制、流控、重拨等操作时随时补上账号密码升级为完整读写。 |
 
-### Requirements
+### 支持范围
 
-- Home Assistant **2024.11** or newer (tested on **2026.11.0**)
-- iKuai firmware **4.0+** — OpenAPI v4 does not exist on 3.x and earlier
-- The router admin username and password (recommended); an OpenAPI token works for read-only access
+- Home Assistant **2024.11** 及以上（实测 **2026.11.0**）
+- iKuai 固件 **4.0 及以上**（OpenAPI v4 在 3.x 及更早版本上不存在）
+- 推荐使用路由器管理员账号密码；只读接入可改用 OpenAPI 令牌
 
-Verified against: `4.0.315-alpha x64`, dual-WAN PPPoE, 49 wired clients, no
-wireless radio; re-verified on `4.0.318-alpha`.
+已实测环境：`4.0.315-alpha x64`，双 WAN PPPoE，49 台有线终端，无无线网卡；并在 `4.0.318-alpha` 上复测通过。
 
-### Installation
+### 安装
 
-**HACS (recommended)**
+**HACS（推荐）**
 
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=iKuai-Router&category=integration)
 
-1. HACS → Integrations → ⋮ (top right) → **Custom repositories** → add
-   `https://github.com/MarcPolaris/iKuai-Router`, category **Integration**.
-2. Search for **iKuai Router** and install it.
-3. Restart Home Assistant.
+1. HACS → 集成 → 右上角 ⋮ → **自定义存储库** → 填入 `https://github.com/MarcPolaris/iKuai-Router`，类别选 **集成**。
+2. 搜索 **iKuai Router** 并安装。
+3. 重启 Home Assistant。
 
-**Manual**
+**手动安装**
 
-Copy the `custom_components/ikuai_router` folder into your Home Assistant
-`config/custom_components/` directory and restart.
+把 `custom_components/ikuai_router` 整个目录复制到 HA 配置目录的 `custom_components/` 下，重启。
 
-### Authentication
+### 认证方式
 
-**Recommended: admin username and password** — the same credentials as the
-router web UI, over the legacy API, with full read/write access (MAC access
-control, stream control, WAN reconnect, firmware upgrade, reboot, ...).
+**推荐：管理员账号密码**——填路由器 Web 管理页同款账号密码，走经典接口，拥有完整读写能力（MAC 访问控制、智能流控、WAN 重拨、固件升级、重启等）。
 
-**Optional: OpenAPI token** — read-only access, for setups that only want to
-observe data without handing the admin password to Home Assistant. To create
-one:
+**可选：OpenAPI 令牌**——只读接入，适合只想看数据、不想把管理密码交给 Home Assistant 的场景。创建方法：
 
-Router web UI → **System Settings → Account Settings / iKuai Cloud** → create an
-API token. The token is a Base64-looking string; copy it immediately, it is only
-shown once.
+路由器后台 → **系统设置 → 账户设置 / 爱快云** → 新建 API 令牌。
+令牌是一串 Base64 样式的字符，只显示一次，创建后立刻复制保存。
 
-> The integration tries `https://` first and falls back to `http://`, following
-> 302 redirects to re-detect the real scheme and port. **Just enter `192.168.2.1`**
-> — do not prefix it with `http://`.
+> 集成会先试 `https://`，失败再回退 `http://`，并跟随 302 的 `Location`
+> 重新探测真实协议和端口。**地址只填 `192.168.2.1`**，不要带 `http://`。
 
-### Configuration
+### 配置
 
-**Settings → Devices & Services → Add Integration → iKuai Router**
+**设置 → 设备与服务 → 添加集成 → iKuai Router**
 
-| <div align="center">Field</div> | <div align="center">Description</div> |
+| <div align="center">字段</div> | <div align="center">说明</div> |
 | :-- | :-- |
-| Host | Router address, e.g. `192.168.2.1` (no scheme) |
-| Admin username / password | Recommended; same as the router web UI |
-| API token | Optional; read-only access |
-| Verify SSL certificate | Leave **off** for self-signed certificates |
+| 路由器地址 | 例如 `192.168.2.1`（不带协议） |
+| 管理员账号 / 密码 | 推荐，与路由器 Web 管理页相同 |
+| OpenAPI 令牌 | 可选，只读接入 |
+| 校验 SSL 证书 | 自签证书请保持**关闭** |
 
-Then open **Configure** to adjust options:
+添加后点「配置」进入选项：
 
-| <div align="center">Option</div> | <div align="center">Default</div> | <div align="center">Description</div> |
+| <div align="center">选项</div> | <div align="center">默认</div> | <div align="center">说明</div> |
 | :-- | :-- | :-- |
-| Scan interval | 15 s | 10–30 s recommended; lower values load the router |
-| Tracked clients | none | Multi-select of online clients; only these get a `device_tracker` |
-| Add trackers manually | empty | Comma-separated **names or MACs** for devices that are currently offline |
-| Create rate/online entities for tracked clients | off | +3 entities per tracked client |
-| Offline grace | 2 min | Keeps `home` briefly so automations don't flap |
-| CPU / memory / disk thresholds | 85 / 90 / 90 % | Drives the corresponding binary sensors |
-| Enable legacy API | off | Upgrade a token-only setup to full read/write by adding the admin username and password |
+| 轮询间隔 | 15 秒 | 建议 10–30 秒，过低会加重路由器负担 |
+| 追踪的终端 | 空 | 多选在线终端，只有被选中的才生成 `device_tracker` |
+| 手动添加终端 | 空 | 逗号分隔的**设备名或 MAC**，用于补录当前不在线的设备 |
+| 为追踪终端生成速率/在线实体 | 关 | 每个终端 +3 个实体 |
+| 离线宽限 | 2 分钟 | 短暂掉线不立刻变 `not_home`，避免自动化抖动 |
+| CPU / 内存 / 磁盘告警阈值 | 85 / 90 / 90 % | 超过即对应二元传感器置位 |
+| 启用传统接口 | 关 | 初始只填了令牌时，可在此补上账号密码升级为完整读写 |
 
-All entities are grouped by device; group names align with the iKuai web UI
-top-level menus (系统概览 / 网络接口 / 策略中心 / 系统管理 / 终端监控).
+所有实体按设备分组，分组名对齐爱快 Web 一级菜单（系统概览／网络接口／策略中心／系统管理／终端监控）。
 
-### Entities
+### 实体
 
-Entities are grouped under one hub device plus a few sub-devices, linked with
-`via_device`. Counts below are from the reference setup (2 WAN, 1 LAN, 1 disk,
-no wireless).
+实体按设备分组，子设备通过 `via_device` 挂在主设备下。下列数量来自参考环境
+（2 个 WAN、1 个 LAN、1 块硬盘、无无线）。
 
-#### System overview (hub device — router)
+#### 系统概览（主设备/路由器）
 
-CPU usage, memory usage, uptime, online clients, connection count, upload and
-download speed, total upload / download, WAN IP.
+CPU 使用率、内存使用率、运行时长、在线终端数、连接数、上传/下载速度、
+累计上传/下载、WAN IP。
 
-Binary sensors: high CPU load, high memory usage, low log storage.
+二元传感器：CPU 高负载、内存高占用、日志分区空间不足。
 
-Events: client presence (online / offline), system log, DDNS log, wireless log,
-message center.
+事件：终端上下线、系统日志、DDNS 日志、无线日志、消息中心。
 
-#### Network interfaces (`via_device` → router)
+#### 网络接口（挂在路由器设备下）
 
-For every interface: up/down rate, total up/down, connection count and IPv4
-address. Each WAN also gets a **connectivity** binary sensor and an **uptime**
-sensor, so a dropped line shows up immediately.
-Also includes the **DHCP static binding count** (web: Network Settings → DHCP
-service → static assignments) and one **WAN reconnect** button per WAN.
+每个接口都有：上传/下载速度、累计上传/下载、连接数、IPv4 地址。
+每条 WAN 额外有一个**线路状态**二元传感器和一个**连接时长**传感器，掉线立刻可见。
+另有**静态绑定数量**（对应 Web「网络配置 → DHCP 静态分配」）和 WAN 重拨按钮。
 
-> Entities for backup WANs are **disabled by default** — only the link-status
-> sensor is exposed to keep the entity list readable.
+> 备用 WAN 的速率类实体**默认禁用**，只保留线路状态，避免实体列表被噪音塞满。
 
-#### Policy Center
+#### 策略中心
 
-Aligned with the iKuai web "Policy Center": global MAC access-control mode
-(blacklist/whitelist select) and one switch per MAC rule. Switches are added and
-removed automatically when you edit rules on the router.
-"Block unbound MACs" and "smart stream control" map to the settings in the web
-"Policy Center → ARP protection → ARP binding" page.
+对齐爱快 Web「策略中心」：全局 MAC 访问控制模式（黑/白名单选择器）以及每条 MAC 规则一个开关，在路由器上增删规则后开关自动增删。
+「非绑定 MAC 禁止上网」「智能流控」对应 Web「策略中心 → ARP防护 → ARP绑定」里的设置项。
 
-Also includes "Block MACs from input" / "Delete MACs from input" buttons paired
-with the MAC input entity: type a MAC, press Block; to unblock, just switch the
-corresponding rule off — the delete button only removes rules for the typed MACs.
+另有「拉黑输入的 MAC」「删除输入的 MAC」按钮，配合 MAC 输入框使用：输入 MAC 后拉黑；要解封直接把对应规则开关关掉，按钮只负责按输入删除规则。
 
-#### System management
+#### 系统管理
 
-Firmware version, firmware update status, firmware update available, latest
-backup, disks (only when present).
+固件版本、固件更新状态、固件有更新、最新备份、磁盘（有硬盘时）。
 
-Buttons: check for firmware updates, start firmware upgrade (same call as the
-web "Upgrade now" button — it really flashes the firmware and reboots the router,
-interrupting the network for a few minutes; pick your moment), back up
-configuration, reboot router.
+按钮：检测固件更新、开始固件升级（与爱快 Web「版本升级 → 立即升级」同款接口，按下会真的刷固件并重启主路由，全屋断网几分钟，请自行选择时间点）、备份配置、重启路由器。
 
-#### Client monitor (only when clients are tracked)
+#### 终端监控（有追踪终端时才出现）
 
-Today's total traffic (Top 10 ranking in the attributes).
-Each tracked client becomes a `device_tracker` using the router as source. State
-is `home` / `not_home`, attributes include IP, MAC, vendor and, for wireless
-clients, SSID and signal. Use **entity settings → advanced** to attach a zone.
+今日总流量（属性里带 Top 10 排行）。
+每个被追踪的终端生成一个 `device_tracker`，来源为路由器，状态是
+`home` / `not_home`，属性含 IP、MAC、厂商；无线终端还有 SSID 和信号强度。
+可在「实体设置 → 高级」里给它挂一个区域。
 
-### Services
+### 服务
 
-| <div align="center">Service</div> | <div align="center">Purpose</div> |
+| <div align="center">服务</div> | <div align="center">用途</div> |
 | :-- | :-- |
-| `ikuai_router.get_traffic_ranking` | Today's per-client traffic ranking (`limit`, default 100) |
-| `ikuai_router.get_protocol_stats` | Protocol breakdown for one client |
-| `ikuai_router.get_offline_history` | Recently disconnected clients |
-| `ikuai_router.add_mac_rule` / `delete_mac_rule` | Manage MAC access-control rules |
-| `ikuai_router.block_client` | Block a client, auto-unblock after `minutes` |
-| `ikuai_router.unblock_client` | Remove a rule created by this integration |
-| `ikuai_router.call_api` | Call any OpenAPI path directly (exploration / future endpoints) |
+| `ikuai_router.get_traffic_ranking` | 当日终端流量排行（`limit`，默认 100） |
+| `ikuai_router.get_protocol_stats` | 单终端协议分布 |
+| `ikuai_router.get_offline_history` | 最近下线的终端 |
+| `ikuai_router.add_mac_rule` / `delete_mac_rule` | 增删 MAC 访问控制规则 |
+| `ikuai_router.block_client` | 封禁终端，`minutes` 到点自动解封 |
+| `ikuai_router.unblock_client` | 解除本集成添加的封禁 |
+| `ikuai_router.call_api` | 直接调用任意 OpenAPI 路径（探索未封装接口） |
 
-`block_client` only works in **blacklist** mode. In whitelist mode "blocking"
-would actually whitelist the client, so the service refuses to run.
+`block_client` 只在**黑名单模式**下可用。白名单模式下"封禁"会变成放行，
+所以服务会直接报错阻止。
 
-#### Examples
+#### 示例
 
-Block a child's tablet for two hours:
+孩子设备定时断网两小时：
 
 ```yaml
 action: ikuai_router.block_client
@@ -234,7 +206,7 @@ data:
   minutes: 120
 ```
 
-Notify when a WAN line drops:
+线路掉线 2 分钟报警：
 
 ```yaml
 triggers:
@@ -245,11 +217,11 @@ triggers:
 actions:
   - action: notify.persistent_notification
     data:
-      title: WAN1 down
-      message: WAN1 has been offline for 2 minutes.
+      title: WAN1 掉线
+      message: WAN1 已连续 2 分钟不可用。
 ```
 
-Mark presence with a tracked phone:
+用追踪的手机做回家判断：
 
 ```yaml
 triggers:
@@ -262,47 +234,37 @@ actions:
       entity_id: light.hallway
 ```
 
-> Entity IDs depend on your device names — check the real values in
-> **Developer Tools → States**.
+> 实体 ID 取决于你的设备名称，请到 **开发者工具 → 状态** 里核对真实值。
 
-### Troubleshooting
+### 排错
 
-| <div align="center">Symptom</div> | <div align="center">Cause</div> | <div align="center">Fix</div> |
+| <div align="center">现象</div> | <div align="center">原因</div> | <div align="center">处理</div> |
 | :-- | :-- | :-- |
-| "The current token lacks this permission" | Some endpoints are gated per API account; `/system/upgrade:check` returns `403 / code 1002` on the reference router | Grant the account more permissions; "Check for updates" silently falls back to re-reading the known firmware state |
-| Entity IDs like `sensor.ikuai_4_0_315_cpu_usage` / pinyin | HA builds IDs from the *localized* entity name; a Chinese UI yields pinyin | Rename the entity in the UI |
-| A tracked phone flaps between home / not_home | iPhones rotate their private Wi-Fi MAC address | Turn off *Private Wi-Fi Address* for that SSID, or add the new MAC |
-| Nothing works after a firmware upgrade | OpenAPI paths and the legacy session flow can change between major versions | Open an issue with your firmware version and the `ikuai_router.call_api` output of the failing path |
-| No wireless entities | Created only when an AP is detected | A soft router with no radio produces none — expected |
-| Upgrade / backup buttons don't finish immediately | Both are long-running tasks; the button only triggers them | Watch the firmware status sensor for the result |
+| 提示"当前令牌没有这项权限" | 部分接口按 API 账号授权；参考环境里 `/system/upgrade:check` 返回 `403 / code 1002` | 去路由器给该账号放开权限；「检测固件更新」会静默退化为重读已知固件状态 |
+| 实体 ID 是 `sensor.ikuai_4_0_315_cpu_usage` 这种拼音 | HA 用本地化后的实体名生成 `entity_id`，中文界面得到拼音 ID | 在界面上重命名实体即可 |
+| 追踪的手机在 home / not_home 之间反复跳 | iPhone 对每个 Wi-Fi 轮换私有 MAC 地址 | 给该 SSID 关掉「私有无线局域网地址」，或把新 MAC 加进追踪列表 |
+| 固件升级后失效 | OpenAPI 路径和传统接口会话流程在大版本间可能变化 | 反馈时附固件版本与失败路径的 `ikuai_router.call_api` 输出 |
+| 没有无线实体 | 无线实体只在检测到 AP 时创建 | 软路由无射频不会生成，属正常情况 |
+| 点升级 / 备份按钮后没立刻完成 | 两者是长任务，按钮只负责触发 | 看「固件更新状态」传感器确认结果 |
 
 <details>
-<summary><b>Protocol and endpoint notes</b></summary>
+<summary><b>协议与端点说明（供参考）</b></summary>
 
-- Primary path: `/Action/call` — admin username/password login with a `sess_key`
-  session, providing the same full read/write control as the web UI.
-- Optional read-only path: `/api/v4.0/...` with Bearer token; HTTPS is tried first,
-  following 302 redirects to re-detect the real scheme and port.
-- Firmware version and device name come from `monitoring/system` → `sysinfo.verinfo`
-  and refresh automatically, so they never stay on the version from first setup.
+- 主路径：`/Action/call`，管理账号密码登录、`sess_key` 会话认证，提供与 Web 管理页一致的完整读写。
+- 可选只读路径：`/api/v4.0/...`，Bearer 令牌认证；集成先试 HTTPS，跟随 302 重新探测真实协议与端口。
+- 固件版本与设备名取自 `monitoring/system` 的 `sysinfo.verinfo`，升级后自动刷新，不会停留在首次配置时的版本号。
 
 </details>
 
-### Known limitations
+### 已知限制
 
-- **Reboot** is implemented through a one-shot reboot schedule; the router reboots
-  about a minute later. Control buttons like reboot and firmware upgrade require
-  password mode and are unavailable in token-only mode.
-- Firmware upgrade and backup are long-running: the buttons only trigger them,
-  watch the firmware status sensor for the result.
-- The legacy API (ARP / stream control / WAN reconnect) uses the web UI session,
-  which is more likely to break on firmware updates.
-- Wireless entities only appear when an AP is detected — a soft router without a
-  radio produces none.
-- Port forwarding, DMZ and UPnP are **not** exposed by OpenAPI v4 on the firmware
-  we tested (404), so they are intentionally absent.
+- **重启**通过「一次性重启计划」实现，实际约 1 分钟后重启；重启、固件升级等控制按钮都需要密码模式，仅令牌接入时不可用。
+- 固件升级和备份是长耗时操作，按钮只负责触发，结果看「固件更新状态」传感器。
+- 传统接口（ARP / 流控 / WAN 重拨）依赖前端登录会话，固件大版本升级后更容易失效。
+- 无线相关实体只在检测到 AP 时创建，软路由无网卡不会生成。
+- 端口转发、DMZ、UPnP 在实测固件的 OpenAPI v4 里没有暴露（返回 404），因此有意不做。
 
-### Debug logging
+### 调试日志
 
 ```yaml
 logger:
@@ -312,11 +274,8 @@ logger:
 
 ---
 
-### Credits and license
+### 致谢与许可
 
-- [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/ha_ikuai_connect) —
-  OpenAPI v4 field mappings and endpoint coverage
-- [dscao/ikuai](https://github.com/dscao/ikuai) — legacy login flow and switch
-  definitions
-- [MIT](LICENSE). This project is a derivative work of the two projects above; see
-  `LICENSE` for the attribution notice.
+- [PraxiGEN/ha_ikuai_connect](https://github.com/PraxiGEN/ha_ikuai_connect) — OpenAPI v4 字段映射与端点梳理
+- [dscao/ikuai](https://github.com/dscao/ikuai) — 传统接口登录流程与开关定义
+- [MIT](LICENSE)。本项目是上述两个项目的衍生作品，署名见 `LICENSE`。
