@@ -42,7 +42,7 @@ channel of this integration.
 | [Authentication](#authentication) | Admin password (recommended) or OpenAPI token |
 | [Configuration](#configuration) | Connection fields and every option |
 | [Entities](#entities) | Full entity inventory, grouped by device |
-| [Services](#services) | Nine services with ready-to-use examples |
+| [Services](#services) | Eight services with ready-to-use examples |
 | [Troubleshooting](#troubleshooting) | Common symptoms and fixes |
 | [Known limitations](#known-limitations) | What is intentionally left out, and why |
 | [Debug logging](#debug-logging) | Turning on debug logs |
