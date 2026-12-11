@@ -9,10 +9,10 @@
 
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.11%2B-41BDF5.svg)](https://www.home-assistant.io/)
-[![Version](https://img.shields.io/github/v/release/MarcPolaris/iKuai_Router)](https://github.com/MarcPolaris/iKuai_Router/releases)
+[![Version](https://img.shields.io/github/v/release/MarcPolaris/iKuai-Router)](https://github.com/MarcPolaris/iKuai-Router/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=iKuai_Router&category=integration)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=iKuai-Router&category=integration)
 
 
 
@@ -91,9 +91,9 @@ flowchart LR
 
 **HACS（推荐）**
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=iKuai_Router&category=integration)
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=MarcPolaris&repository=iKuai-Router&category=integration)
 
-1. HACS → 集成 → 右上角 ⋮ → **自定义存储库** → 填入 `https://github.com/MarcPolaris/iKuai_Router`，类别选 **集成**。
+1. HACS → 集成 → 右上角 ⋮ → **自定义存储库** → 填入 `https://github.com/MarcPolaris/iKuai-Router`，类别选 **集成**。
 2. 搜索 **iKuai Router** 并安装。
 3. 重启 Home Assistant。
 
